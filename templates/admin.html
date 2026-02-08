@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Dragon Traffic Admin • Control Center</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" />
+    <style>
+        :root { 
+            --glass: rgba(15, 15, 20, 0.8); 
+            --border: rgba(255, 255, 255, 0.08); 
+            --accent-red: #ef4444;
+            --accent-green: #10b981;
+            --accent-blue: #3b82f6;
+        }
+        
+        body { 
+            background-color: #030305;
+            color: #f1f1f1;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        /* HAMBURGER ANIMATION */
+        .hamburger {
+            width: 30px;
+            height: 20px;
+            position: relative;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .hamburger span {
+            display: block;
+            height: 2px;
+            width: 100%;
+            background: white;
+            border-radius: 2px;
+            transition: all 0.3s cubic-bezier(0.68, -0.6, 0.32, 1.6);
+        }
+        .hamburger.active span:nth-child(1) {
+            transform: translateY(9px) rotate(45deg);
+        }
+        .hamburger.active span:nth-child(2) {
+            opacity: 0;
+            transform: translateX(-20px);
+        }
+        .hamburger.active span:nth-child(3) {
+            transform: translateY(-9px) rotate(-45deg);
+        }
+
+        /* NOTIFICATION */
+        #notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 12px 24px;
+            border-radius: 12px;
+            background: var(--accent-green);
+            color: white;
+            font-weight: bold;
+            z-index: 1000;
+            transform: translateY(-100px);
+            transition: transform 0.3s ease-out;
+            box-shadow: 0 10px 15px -3px rgba(16, 185, 129, 0.4);
+        }
+        #notification.show {
+            transform: translateY(0);
+        }
+
+        #snow-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .glass-panel {
+            background: var(--glass);
+            backdrop-filter: blur(25px);
+            -webkit-backdrop-filter: blur(25px);
+            border: 1px solid var(--border);
+        }
+
+        .user-row {
+            transition: background 0.2s;
+        }
+        .user-row:hover {
+            background: rgba(255, 255, 255, 0.03);
+        }
+
+        .btn {
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        .btn-primary { background: var(--accent-blue); color: white; }
+        .btn-danger { background: rgba(239, 68, 68, 0.1); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.2); }
+        .btn-danger:hover { background: var(--accent-red); color: white; }
+        .btn-warning { background: rgba(245, 158, 11, 0.1); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.2); }
+        .btn-warning:hover { background: #f59e0b; color: white; }
+
+        input {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 14px;
+            color: white;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        input:focus {
+            border-color: var(--accent-blue);
+        }
+    </style>
+</head>
+<body class="flex flex-col lg:flex-row h-screen overflow-hidden p-0 relative">
+    <canvas id="snow-canvas"></canvas>
+
+    <!-- MOBILE HEADER -->
+    <div class="lg:hidden glass-panel p-4 flex justify-between items-center z-40 w-full">
+        <div class="flex items-center gap-2">
+            <i class="fas fa-shield-halved text-blue-500"></i>
+            <span class="font-black italic">DRAGON ADMIN</span>
+        </div>
+        <div id="hamburger-btn" class="hamburger" onclick="toggleSidebar()">
+            <span></span>
+            <span></span>
+            <span></span>
+        </div>
+    </div>
+
+    <!-- Notification -->
+    <div id="notification">Данные скопированы!</div>
+
+    <!-- Sidebar (Left) -->
+    <aside id="admin-sidebar" class="fixed inset-y-0 left-0 w-72 glass-panel flex flex-col z-50 transition-transform duration-300 -translate-x-full lg:translate-x-0 lg:relative">
+        <div class="p-8">
+            <div class="flex items-center gap-3 mb-8">
+                <div class="w-10 h-10 bg-gradient-to-tr from-blue-600 to-purple-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-900/40">
+                    <i class="fas fa-shield-halved text-white text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="font-black italic tracking-tighter text-xl leading-none">DRAGON</h1>
+                    <p class="text-[10px] text-blue-500 font-mono tracking-widest uppercase">Admin Panel</p>
+                </div>
+            </div>
+
+            <nav class="space-y-2">
+                <a href="/" class="flex items-center gap-3 p-3 text-gray-400 hover:text-white hover:bg-white/5 rounded-xl transition">
+                    <i class="fas fa-arrow-left w-5"></i>
+                    <span class="text-sm font-bold">Dashboard</span>
+                </a>
+                <a href="/admin" class="flex items-center gap-3 p-3 text-white bg-blue-600/20 border border-blue-500/20 rounded-xl transition">
+                    <i class="fas fa-users w-5"></i>
+                    <span class="text-sm font-bold">User Management</span>
+                </a>
+            </nav>
+        </div>
+
+        <div class="mt-auto p-6">
+            <div class="p-4 bg-white/5 rounded-2xl border border-white/5">
+                <div class="flex items-center gap-3 mb-3">
+                    <div class="w-8 h-8 rounded-full bg-blue-500/20 flex items-center justify-center text-blue-400">
+                        <i class="fas fa-user-shield text-xs"></i>
+                    </div>
+                    <div class="overflow-hidden">
+                        <p class="text-xs font-bold text-white truncate">{{ admin.username }}</p>
+                        <p class="text-[9px] text-gray-500 uppercase font-black">Root Admin</p>
+                    </div>
+                </div>
+                <a href="/logout" class="block w-full py-2 text-center bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded-lg text-[10px] font-black uppercase transition">Logout</a>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content (Right) -->
+    <main class="flex-1 overflow-y-auto relative p-6 lg:p-12">
+        <div class="z-10 grid grid-cols-1 lg:grid-cols-3 gap-8 overflow-hidden">
+            <!-- User List (Left 2/3) -->
+            <div class="lg:col-span-2 glass-panel rounded-2xl flex flex-col overflow-hidden">
+            <div class="p-6 border-b border-white/5 flex justify-between items-center">
+                <h2 class="font-semibold text-lg flex items-center gap-2">
+                    <i class="fas fa-users text-gray-400"></i>
+                    Registered Users
+                </h2>
+                <span class="bg-blue-500/10 text-blue-400 text-xs px-2.5 py-1 rounded-full border border-blue-500/20">
+                    Total: {{ users|length }}
+                </span>
+            </div>
+            
+            <div class="flex-1 overflow-y-auto p-2">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="text-gray-500 text-xs uppercase tracking-wider">
+                            <th class="px-4 py-3 font-medium">User</th>
+                            <th class="px-4 py-3 font-medium">Status</th>
+                            <th class="px-4 py-3 font-medium">Created</th>
+                            <th class="px-4 py-3 font-medium text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-white/5">
+                        {% for user in users %}
+                        <tr class="user-row">
+                            <td class="px-4 py-4">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-600/20 to-purple-600/20 flex items-center justify-center border border-white/5">
+                                        <i class="fas fa-user text-sm {{ 'text-blue-400' if user.is_admin else 'text-gray-400' }}"></i>
+                                    </div>
+                                    <div>
+                                        <div class="font-medium text-sm flex items-center gap-2">
+                                            {{ user.username }}
+                                            {% if user.is_admin %}
+                                            <span class="text-[10px] bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded border border-blue-500/30 uppercase font-bold">Admin</span>
+                                            {% endif %}
+                                        </div>
+                                        <div class="text-[11px] text-gray-500 font-mono truncate max-w-[150px]">{{ user.folder_path }}</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-4 py-4">
+                                {% if user.is_banned %}
+                                <span class="flex items-center gap-1.5 text-red-400 text-xs font-medium">
+                                    <i class="fas fa-circle text-[6px]"></i> Banned
+                                </span>
+                                {% else %}
+                                <span class="flex items-center gap-1.5 text-green-400 text-xs font-medium">
+                                    <i class="fas fa-circle text-[6px]"></i> Active
+                                </span>
+                                {% endif %}
+                            </td>
+                            <td class="px-4 py-4 text-xs text-gray-400">
+                                {{ user.created_at.strftime('%d.%m.%Y %H:%M') }}
+                            </td>
+                            <td class="px-4 py-4 text-right space-x-2">
+                                {% if user.id != admin.id %}
+                                <button onclick="openEditModal({{ user.id }}, '{{ user.username }}')" class="btn btn-primary btn-sm bg-blue-500/10 text-blue-400 border border-blue-500/20 hover:bg-blue-500 hover:text-white">
+                                    <i class="fas fa-edit"></i>
+                                </button>
+                                <form action="/admin/ban/{{ user.id }}" method="POST" class="inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <button type="submit" class="btn btn-warning btn-sm">
+                                        <i class="fas {{ 'fa-unlock' if user.is_banned else 'fa-ban' }}"></i>
+                                        {{ 'Unban' if user.is_banned else 'Ban' }}
+                                    </button>
+                                </form>
+                                <form action="/admin/delete/{{ user.id }}" method="POST" class="inline" onsubmit="return confirm('Permanently delete user and all vault files?')">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <button type="submit" class="btn btn-danger btn-sm">
+                                        <i class="fas fa-trash-alt"></i>
+                                    </button>
+                                </form>
+                                {% else %}
+                                <span class="text-xs text-gray-600 italic">Current Session</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Add User (Right 1/3) -->
+        <div class="glass-panel rounded-2xl p-6 flex flex-col h-fit">
+            <h2 class="font-semibold text-lg mb-6 flex items-center gap-2">
+                <i class="fas fa-user-plus text-blue-400"></i>
+                Добавить раздел
+            </h2>
+            
+            <form id="addUserForm" action="/register" method="POST" class="flex flex-col gap-4">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                
+                <div class="space-y-1.5">
+                    <label class="text-xs text-gray-400 ml-1">Название раздела (логин)</label>
+                    <div class="relative">
+                        <input type="text" name="username" id="new_username" placeholder="Логин..." required class="w-full pr-10">
+                        <button type="button" onclick="generateCredentials()" class="absolute right-3 top-1/2 -translate-y-1/2 text-blue-500 hover:text-blue-400">
+                            <i class="fas fa-magic"></i>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="space-y-1.5">
+                    <label class="text-xs text-gray-400 ml-1">Пароль доступа</label>
+                    <input type="text" name="password" id="new_password" placeholder="Пароль..." required class="w-full">
+                </div>
+
+                <div class="pt-4">
+                    <button type="submit" class="btn btn-primary w-full py-3 shadow-lg shadow-blue-500/20">
+                        <i class="fas fa-check"></i> OK & Копировать
+                    </button>
+                </div>
+            </form>
+
+            <div class="mt-8 p-4 bg-yellow-500/5 border border-yellow-500/10 rounded-xl">
+                <h3 class="text-yellow-500 text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-2">
+                    <i class="fas fa-circle-exclamation"></i>
+                    Admin Notice
+                </h3>
+                <p class="text-[11px] text-gray-400 leading-relaxed">
+                    New users are created with an isolated <b>vault directory</b>. 
+                    Deleting a user will permanently remove all their session files and database records.
+                </p>
+            </div>
+        </div>
+    </main>
+
+    <!-- Edit Modal -->
+    <div id="editModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl p-8 w-full max-width-md">
+            <h2 class="text-xl font-bold mb-6 flex items-center gap-2">
+                <i class="fas fa-user-edit text-blue-500"></i>
+                Edit User
+            </h2>
+            <form id="editForm" action="" method="POST" class="space-y-4">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div>
+                    <label class="text-xs text-gray-400 ml-1">Username</label>
+                    <input type="text" name="username" id="edit_username" required class="w-full">
+                </div>
+                <div>
+                    <label class="text-xs text-gray-400 ml-1">New Password (leave blank to keep current)</label>
+                    <input type="password" name="password" placeholder="••••••••" class="w-full">
+                </div>
+                <div class="flex gap-3 pt-4">
+                    <button type="button" onclick="closeEditModal()" class="flex-1 py-3 rounded-xl bg-white/5 hover:bg-white/10 transition font-bold">Cancel</button>
+                    <button type="submit" class="flex-1 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 transition font-bold shadow-lg shadow-blue-500/20">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        function toggleSidebar() {
+            const sidebar = document.getElementById('admin-sidebar');
+            const hamburger = document.getElementById('hamburger-btn');
+            sidebar.classList.toggle('-translate-x-full');
+            hamburger.classList.toggle('active');
+        }
+
+        function showNotification(text) {
+            const note = document.getElementById('notification');
+            note.innerText = text;
+            note.classList.add('show');
+            setTimeout(() => note.classList.remove('show'), 3000);
+        }
+
+        function generateCredentials() {
+            const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+            const passChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
+            
+            let user = "section_";
+            for(let i=0; i<6; i++) user += chars.charAt(Math.floor(Math.random() * chars.length));
+            
+            let pass = "";
+            for(let i=0; i<12; i++) pass += passChars.charAt(Math.floor(Math.random() * passChars.length));
+            
+            document.getElementById('new_username').value = user;
+            document.getElementById('new_password').value = pass;
+        }
+
+        document.getElementById('addUserForm').onsubmit = async function(e) {
+            e.preventDefault();
+            const user = document.getElementById('new_username').value;
+            const pass = document.getElementById('new_password').value;
+            
+            const textToCopy = `Логин: ${user}\nПароль: ${pass}`;
+            
+            try {
+                await navigator.clipboard.writeText(textToCopy);
+                showNotification("Данные скопированы в буфер!");
+                
+                // Небольшая задержка перед отправкой формы, чтобы пользователь увидел уведомление
+                setTimeout(() => {
+                    this.submit();
+                }, 800);
+            } catch (err) {
+                console.error('Ошибка копирования:', err);
+                this.submit();
+            }
+        };
+
+        function openEditModal(id, username) {
+            document.getElementById('editForm').action = `/admin/edit/${id}`;
+            document.getElementById('edit_username').value = username;
+            document.getElementById('editModal').classList.remove('hidden');
+        }
+
+        function closeEditModal() {
+            document.getElementById('editModal').classList.add('hidden');
+        }
+
+        // Snow Animation
+        const canvas = document.getElementById('snow-canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height, snowflakes = [];
+
+        function initSnow() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            snowflakes = [];
+            for (let i = 0; i < 100; i++) {
+                snowflakes.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    r: Math.random() * 3 + 1,
+                    d: Math.random() * 1,
+                    v: Math.random() * 1 + 0.5
+                });
+            }
+        }
+
+        function drawSnow() {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.beginPath();
+            for (let i = 0; i < snowflakes.length; i++) {
+                let p = snowflakes[i];
+                ctx.moveTo(p.x, p.y);
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2, true);
+            }
+            ctx.fill();
+            updateSnow();
+        }
+
+        function updateSnow() {
+            for (let i = 0; i < snowflakes.length; i++) {
+                let p = snowflakes[i];
+                p.y += p.v;
+                p.x += Math.sin(p.d) * 0.5;
+                if (p.y > height) {
+                    snowflakes[i] = { x: Math.random() * width, y: -10, r: p.r, d: p.d, v: p.v };
+                }
+            }
+            requestAnimationFrame(drawSnow);
+        }
+
+        window.addEventListener('resize', initSnow);
+        initSnow();
+        drawSnow();
+    </script>
+</body>
+</html>

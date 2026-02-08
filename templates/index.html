@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Dragon Traffic Enterprise</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Tailwind CSS для дизайна -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js для графиков активности -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Font Awesome для иконок -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" />
+    
+    <style>
+        :root { 
+            --glass: rgba(15, 15, 20, 0.8); 
+            --border: rgba(255, 255, 255, 0.08); 
+            --accent-blue: #3b82f6;
+            --accent-purple: #8b5cf6;
+        }
+        
+        body { 
+            background-color: #030305;
+            color: #f1f1f1;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        #snow-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        /* Кастомный скроллбар в стиле macOS */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #444; }
+
+        .glass-panel {
+            background: var(--glass);
+            backdrop-filter: blur(25px);
+            -webkit-backdrop-filter: blur(25px);
+            border: 1px solid var(--border);
+        }
+
+        .nav-item {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            border-radius: 12px;
+            cursor: pointer;
+        }
+        .nav-item:hover { background: rgba(255,255,255,0.05); }
+        .nav-active { 
+            background: rgba(59, 130, 246, 0.15); 
+            color: #60a5fa !important;
+            border-left: 4px solid #3b82f6;
+        }
+
+        .action-card {
+            transition: all 0.3s ease;
+            border: 1px solid var(--border);
+        }
+        .action-card:hover {
+            transform: translateY(-2px);
+            border-color: rgba(255,255,255,0.2);
+            box-shadow: 0 10px 30px -10px rgba(0,0,0,0.5);
+        }
+
+        /* Переключатели */
+        .switch-input:checked + .switch-label { background-color: #3b82f6; }
+        .switch-input:checked + .switch-label::after { transform: translateX(100%); }
+
+        /* Терминал */
+        .terminal-bg {
+            background: #09090b;
+            font-family: 'Fira Code', 'Cascadia Code', monospace;
+            border: 1px solid #18181b;
+        }
+
+        .tab-content { display: none; }
+        .tab-content.active { display: block; animation: slideUp 0.4s ease-out; }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(15px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        input[type="range"] {
+            accent-color: #3b82f6;
+        }
+
+        /* Modal Styles */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(10px);
+            z-index: 100;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+        .modal-overlay.active {
+            display: flex;
+            opacity: 1;
+        }
+        .modal-content {
+            background: var(--glass);
+            border: 1px solid var(--border);
+            border-radius: 32px;
+            padding: 40px;
+            width: 100%;
+            max-width: 400px;
+            transform: scale(0.9);
+            transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .modal-overlay.active .modal-content {
+            transform: scale(1);
+        }
+    </style>
+</head>
+<body class="flex flex-col lg:flex-row h-screen overflow-hidden">
+    <canvas id="snow-canvas"></canvas>
+    
+    <!-- MODAL: CONFIRM STOP TASK -->
+    <div id="confirmStopModal" class="modal-overlay">
+        <div class="modal-content text-center">
+            <div class="w-20 h-20 bg-red-500/10 text-red-500 rounded-full flex items-center justify-center mx-auto mb-6">
+                <i class="fas fa-exclamation-triangle text-3xl"></i>
+            </div>
+            <h3 class="text-2xl font-black text-white mb-4">Остановить задачу?</h3>
+            <p class="text-gray-400 text-sm mb-8 leading-relaxed">
+                Вы уверены, что хотите принудительно остановить выполнение этой задачи? Это действие нельзя отменить.
+            </p>
+            <div class="flex flex-col gap-3">
+                <button id="confirmStopBtn" class="w-full py-4 bg-red-600 hover:bg-red-500 text-white rounded-2xl font-bold transition shadow-lg shadow-red-900/40">
+                    Да, остановить задачу
+                </button>
+                <button onclick="closeModal('confirmStopModal')" class="w-full py-4 bg-white/5 hover:bg-white/10 text-gray-400 rounded-2xl font-bold transition">
+                    Отмена
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MOBILE HEADER -->
+    <div class="lg:hidden glass-panel p-4 flex justify-between items-center z-40">
+        <div class="flex items-center gap-2">
+            <i class="fas fa-dragon text-blue-500"></i>
+            <span class="font-black italic">DRAGON</span>
+        </div>
+        <button onclick="document.getElementById('sidebar').classList.toggle('-translate-x-full')" class="text-white">
+            <i class="fas fa-bars"></i>
+        </button>
+    </div>
+
+    <!-- БОКОВАЯ ПАНЕЛЬ -->
+    <aside id="sidebar" class="fixed inset-y-0 left-0 w-72 glass-panel flex flex-col z-50 transition-transform duration-300 -translate-x-full lg:translate-x-0 lg:relative">
+        <div class="p-8">
+            <div class="flex items-center gap-3 mb-6">
+                <div class="w-10 h-10 bg-gradient-to-tr from-blue-600 to-purple-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-900/40">
+                    <i class="fas fa-dragon text-white text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="font-black italic tracking-tighter text-xl leading-none">DRAGON</h1>
+                    <p class="text-[10px] text-blue-500 font-mono tracking-widest uppercase">Traffic v7.0</p>
+                </div>
+            </div>
+        </div>
+
+    <nav class="flex-1 px-4 space-y-2">
+        <div class="nav-item p-4 flex items-center gap-4 text-gray-400 nav-active" onclick="switchTab('dashboard', this)">
+            <i class="fas fa-th-large w-5"></i> <span class="text-sm font-bold">Главная панель</span>
+        </div>
+        <div class="nav-item p-4 flex items-center gap-4 text-gray-400" onclick="switchTab('sessions', this)">
+            <i class="fas fa-user-shield w-5"></i> <span class="text-sm font-bold">Управление сессиями</span>
+        </div>
+        <div class="nav-item p-4 flex items-center gap-4 text-gray-400" onclick="switchTab('settings', this)">
+            <i class="fas fa-cog w-5"></i> <span class="text-sm font-bold">Конфигурация ядра</span>
+        </div>
+        <div class="nav-item p-4 flex items-center gap-4 text-gray-400" onclick="switchTab('logs', this)">
+            <i class="fas fa-terminal w-5"></i> <span class="text-sm font-bold">Живой терминал</span>
+        </div>
+        <div class="nav-item p-4 flex items-center gap-4 text-gray-400" onclick="switchTab('action_logs', this)">
+            <i class="fas fa-history w-5"></i> <span class="text-sm font-bold">История действий</span>
+        </div>
+        <div class="nav-item p-4 flex items-center gap-4 text-gray-400" onclick="switchTab('system_status', this)">
+            <i class="fas fa-server w-5"></i> <span class="text-sm font-bold">Мониторинг</span>
+        </div>
+        <a href="/editor" class="nav-item p-4 flex items-center gap-4 text-gray-400 block">
+            <i class="fas fa-file-code w-5"></i> <span class="text-sm font-bold">Редактор баз (TXT)</span>
+        </a>
+    </nav>
+
+        <div class="p-6">
+            <div class="p-4 bg-white/5 rounded-2xl border border-white/5">
+                <div class="flex items-center gap-3 mb-3">
+                    <div class="w-8 h-8 rounded-full bg-blue-500/20 flex items-center justify-center text-blue-400">
+                        <i class="fas fa-user text-xs"></i>
+                    </div>
+                    <div class="overflow-hidden">
+                        <p class="text-xs font-bold text-white truncate">{{ user.username }}</p>
+                        <p class="text-[9px] text-gray-500 uppercase font-black">{% if user.is_admin %}Root Admin{% else %}SaaS User{% endif %}</p>
+                    </div>
+                </div>
+                <a href="/logout" class="block w-full py-2 text-center bg-red-500/10 hover:bg-red-500/20 text-red-500 rounded-lg text-[10px] font-black uppercase transition">Выйти из системы</a>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ОСНОВНОЙ КОНТЕНТ -->
+    <main class="flex-1 overflow-y-auto relative p-12">
+        
+        <!-- ВКЛАДКА: DASHBOARD -->
+        <div id="dashboard" class="tab-content active">
+            <div class="flex justify-between items-end mb-10">
+                <div>
+                    <h2 class="text-4xl font-black text-white tracking-tighter">Системный обзор</h2>
+                    <p class="text-gray-500 mt-2 text-sm">Центральный узел управления задачами и статистикой.</p>
+                </div>
+                <div class="flex gap-4">
+                    <div class="px-6 py-3 glass-panel rounded-2xl flex flex-col items-center">
+                        <span class="text-[9px] text-gray-500 font-bold uppercase">Uptime</span>
+                        <span class="text-sm font-mono text-blue-400 font-bold">{{ stats.uptime }}</span>
+                    </div>
+                    <div class="px-6 py-3 glass-panel rounded-2xl flex flex-col items-center">
+                        <span class="text-[9px] text-gray-500 font-bold uppercase">Latency</span>
+                        <span class="text-sm font-mono text-green-400 font-bold">{{ stats.ping }}ms</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ГРИД СТАТИСТИКИ -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-12">
+                <div class="glass-panel p-8 rounded-3xl action-card">
+                    <p class="text-[10px] text-gray-500 font-black uppercase tracking-widest">Сообщений</p>
+                    <p class="text-4xl font-black text-white mt-2">{{ user.sent_count }}</p>
+                    <div class="mt-4 flex items-center gap-2 text-[10px] text-green-500">
+                        <i class="fas fa-caret-up"></i> <span>В реальном времени</span>
+                    </div>
+                </div>
+                <div class="glass-panel p-8 rounded-3xl action-card">
+                    <p class="text-[10px] text-gray-500 font-black uppercase tracking-widest">Активные сессии</p>
+                    <p class="text-4xl font-black text-blue-500 mt-2">{{ stats.active_sessions }}<span class="text-xl text-gray-600 ml-2">/ {{ stats.total_sessions }}</span></p>
+                    <div class="mt-4 flex items-center gap-2 text-[10px] text-blue-400">
+                        <i class="fas fa-check-circle"></i> <span>Готовы к работе</span>
+                    </div>
+                </div>
+                <div class="glass-panel p-8 rounded-3xl action-card">
+                    <p class="text-[10px] text-gray-500 font-black uppercase tracking-widest">Спарсено юзеров</p>
+                    <p class="text-4xl font-black text-purple-500 mt-2">{{ user.parsed_count }}</p>
+                    <div class="mt-4 flex items-center gap-2 text-[10px] text-purple-400">
+                        <i class="fas fa-database"></i> <span>Накопленная база</span>
+                    </div>
+                </div>
+                <div class="glass-panel p-8 rounded-3xl action-card">
+                    <p class="text-[10px] text-gray-500 font-black uppercase tracking-widest">Очередь задач</p>
+                    <p class="text-4xl font-black text-yellow-500 mt-2">{{ stats.active_tasks }}</p>
+                    <div class="mt-4 flex items-center gap-2 text-[10px] text-yellow-500">
+                        <i class="fas fa-sync fa-spin"></i> <span>Ожидание ядра</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <!-- ПАНЕЛЬ УПРАВЛЕНИЯ (CONTROL ROOM) -->
+                <div class="lg:col-span-1 glass-panel p-8 rounded-3xl">
+                    <h3 class="text-xl font-black mb-6 flex items-center gap-3">
+                        <i class="fas fa-terminal text-blue-500"></i> ПУЛЬТ УПРАВЛЕНИЯ
+                    </h3>
+                    
+                    <div class="space-y-6">
+                        <!-- ВВОД ЦЕЛИ (ДЛЯ ПАРСИНГА И ПРОГРЕВА) -->
+                        <div>
+                            <label class="text-[10px] text-gray-500 font-black uppercase mb-2 block tracking-widest">Target Link / Chat Username</label>
+                            <input type="text" id="mainTarget" placeholder="https://t.me/chat_link..." 
+                                   class="w-full bg-black/40 border border-white/10 p-4 rounded-2xl text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition">
+                        </div>
+
+                        <div class="grid grid-cols-1 gap-3">
+                            <button onclick="queueTask('spam_chat', this)" class="w-full py-4 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl font-bold flex items-center justify-center gap-3 transition shadow-lg shadow-blue-900/40">
+                                <i class="fas fa-paper-plane"></i> ГЛОБАЛЬНЫЙ СПАМ
+                            </button>
+                            <button onclick="queueTask('parse', this)" class="w-full py-4 bg-purple-600/20 hover:bg-purple-600/40 text-purple-400 border border-purple-500/20 rounded-2xl font-bold flex items-center justify-center gap-3 transition">
+                                <i class="fas fa-search-plus"></i> ЗАПУСТИТЬ ПАРСЕР
+                            </button>
+                            <button onclick="queueTask('warmup', this)" class="w-full py-4 bg-orange-600/20 hover:bg-orange-600/40 text-orange-400 border border-orange-500/20 rounded-2xl font-bold flex items-center justify-center gap-3 transition">
+                                <i class="fas fa-fire"></i> ПРОГРЕВ АККАУНТОВ
+                            </button>
+                        </div>
+
+                        <div class="pt-6 border-t border-white/5">
+                            <button onclick="queueTask('stop_all', this)" class="w-full py-4 bg-red-600 text-white rounded-2xl font-black flex items-center justify-center gap-3 transition hover:bg-red-500 shadow-lg shadow-red-900/40">
+                                <i class="fas fa-skull-crossbones"></i> ЭКСТРЕННЫЙ СТОП
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ГРАФИК АКТИВНОСТИ -->
+                <div class="lg:col-span-2 glass-panel p-8 rounded-3xl flex flex-col">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="text-xl font-black">Текущие задачи</h3>
+                        <span id="taskCountBadge" class="px-3 py-1 bg-blue-500/20 text-blue-400 text-[10px] font-black rounded-full uppercase">0 Активно</span>
+                    </div>
+                    
+                    <div class="flex-1 overflow-y-auto max-h-[300px] space-y-3 pr-2" id="currentTasksList">
+                        <!-- Сюда вставляются задачи через JS -->
+                        <div class="p-6 text-center text-gray-500 text-xs italic">Активных задач нет</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ВКЛАДКА: SESSIONS RBAC -->
+        <div id="sessions" class="tab-content">
+            <div class="flex justify-between items-center mb-10">
+                <h2 class="text-4xl font-black text-white tracking-tighter">Управление правами доступа</h2>
+                <a href="/setup_telegram" class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-2xl font-bold flex items-center gap-2 transition shadow-lg shadow-blue-900/40">
+                    <i class="fas fa-plus"></i> Добавить сессию
+                </a>
+            </div>
+            
+            <div class="glass-panel rounded-3xl overflow-hidden">
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="bg-white/5 text-[10px] text-gray-500 font-black uppercase tracking-[0.2em]">
+                            <th class="p-6">Файл сессии</th>
+                            <th class="p-6 text-center">Spam</th>
+                            <th class="p-6 text-center">Parse</th>
+                            <th class="p-6 text-center">Warmup</th>
+                            <th class="p-6 text-center">Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-white/5">
+                        {% for s in sessions_config %}
+                        <tr class="hover:bg-white/5 transition">
+                            <td class="p-6">
+                                <div class="flex items-center gap-4">
+                                    <div class="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-400">
+                                        <i class="fab fa-telegram-plane"></i>
+                                    </div>
+                                    <span class="font-mono text-xs font-bold">{{ s.filename }}</span>
+                                </div>
+                            </td>
+                            <td class="p-6 text-center">
+                                <input type="checkbox" onclick="togglePerm({{s.id}}, 'can_spam')" class="w-5 h-5 accent-blue-500" {% if s.can_spam %}checked{% endif %}>
+                            </td>
+                            <td class="p-6 text-center">
+                                <input type="checkbox" onclick="togglePerm({{s.id}}, 'can_parse')" class="w-5 h-5 accent-purple-500" {% if s.can_parse %}checked{% endif %}>
+                            </td>
+                            <td class="p-6 text-center">
+                                <input type="checkbox" onclick="togglePerm({{s.id}}, 'can_warm')" class="w-5 h-5 accent-orange-500" {% if s.can_warm %}checked{% endif %}>
+                            </td>
+                            <td class="p-6 text-center">
+                                <div class="flex items-center justify-center gap-3">
+                                    <a href="/api/download_session/{{s.id}}" class="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center text-gray-400 hover:text-white hover:bg-blue-500/20 transition">
+                                        <i class="fas fa-download text-xs"></i>
+                                    </a>
+                                    <button onclick="deleteSession({{s.id}})" class="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center text-gray-400 hover:text-red-400 hover:bg-red-500/20 transition">
+                                        <i class="fas fa-trash-alt text-xs"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ВКЛАДКА: CONFIGURATION -->
+        <div id="settings" class="tab-content">
+            <h2 class="text-4xl font-black text-white mb-10 tracking-tighter">Конфигурация ядра</h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <!-- ЛИМИТЫ И ЗАДЕРЖКИ -->
+                <div class="glass-panel p-10 rounded-3xl">
+                    <h3 class="text-xl font-black mb-8 text-blue-500">Humanization Settings</h3>
+                    
+                    <div class="space-y-8">
+                        <div>
+                            <div class="flex justify-between mb-4">
+                                <label class="text-xs font-bold uppercase text-gray-500">Минимальная задержка (сек)</label>
+                                <span id="v_min" class="text-blue-400 font-mono font-bold">{{ user.config_min_delay }}s</span>
+                            </div>
+                            <input type="range" id="min_delay" min="1" max="100" value="{{ user.config_min_delay }}" 
+                                   class="w-full h-1.5 bg-gray-800 rounded-lg appearance-none cursor-pointer"
+                                   oninput="document.getElementById('v_min').innerText = this.value + 's'">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between mb-4">
+                                <label class="text-xs font-bold uppercase text-gray-500">Максимальная задержка (сек)</label>
+                                <span id="v_max" class="text-blue-400 font-mono font-bold">{{ user.config_max_delay }}s</span>
+                            </div>
+                            <input type="range" id="max_delay" min="5" max="300" value="{{ user.config_max_delay }}" 
+                                   class="w-full h-1.5 bg-gray-800 rounded-lg appearance-none cursor-pointer"
+                                   oninput="document.getElementById('v_max').innerText = this.value + 's'">
+                        </div>
+
+                        <div class="p-6 bg-blue-500/5 rounded-2xl border border-blue-500/10">
+                            <p class="text-[10px] text-blue-400 font-bold leading-relaxed">
+                                <i class="fas fa-info-circle mr-2"></i> Система автоматически подбирает случайное число между MIN и MAX для каждого действия, чтобы избежать обнаружения алгоритмами Telegram.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ПАРСЕР И ПОТОКИ -->
+                <div class="glass-panel p-10 rounded-3xl">
+                    <h3 class="text-xl font-black mb-8 text-purple-500">Worker Intelligence</h3>
+                    
+                    <div class="space-y-8">
+                        <div>
+                            <div class="flex justify-between mb-4">
+                                <label class="text-xs font-bold uppercase text-gray-500">Лимит парсинга (юзеров)</label>
+                                <span id="v_lim" class="text-purple-400 font-mono font-bold">{{ user.config_parse_limit }}</span>
+                            </div>
+                            <input type="range" id="parse_limit" min="100" max="10000" step="100" value="{{ user.config_parse_limit }}" 
+                                   class="w-full h-1.5 bg-gray-800 rounded-lg appearance-none cursor-pointer"
+                                   oninput="document.getElementById('v_lim').innerText = this.value">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between mb-4">
+                                <label class="text-xs font-bold uppercase text-gray-500">Макс. потоков (Воркеры)</label>
+                                <span id="v_thr" class="text-purple-400 font-mono font-bold">{{ user.config_threads }}</span>
+                            </div>
+                            <input type="range" id="threads" min="1" max="50" value="{{ user.config_threads }}" 
+                                   class="w-full h-1.5 bg-gray-800 rounded-lg appearance-none cursor-pointer"
+                                   oninput="document.getElementById('v_thr').innerText = this.value">
+                        </div>
+
+                        <div class="flex items-center justify-between p-6 bg-purple-500/5 rounded-2xl border border-purple-500/10">
+                            <div>
+                                <p class="text-sm font-bold text-white">Эмуляция набора текста</p>
+                                <p class="text-[10px] text-gray-500">Статус "Печатает..." перед отправкой</p>
+                            </div>
+                            <input type="checkbox" id="humanize" class="w-6 h-6 accent-purple-500" {% if user.config_humanize %}checked{% endif %}>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="md:col-span-2">
+                    <button onclick="saveGlobalSettings()" class="w-full py-5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white rounded-3xl font-black uppercase tracking-widest shadow-xl shadow-blue-900/30 transition transform active:scale-[0.98]">
+                        Сохранить конфигурацию в базу данных
+                    </button>
+                </div>
+
+                <!-- NEW: Export / Import / Backup -->
+                <div class="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
+                    <a href="/api/export_data" target="_blank" class="p-4 bg-white/5 hover:bg-white/10 rounded-2xl border border-white/5 flex flex-col items-center gap-2 transition">
+                        <i class="fas fa-file-export text-blue-400 text-xl"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-widest">Экспорт JSON</span>
+                    </a>
+                    <button onclick="document.getElementById('importFile').click()" class="p-4 bg-white/5 hover:bg-white/10 rounded-2xl border border-white/5 flex flex-col items-center gap-2 transition">
+                        <i class="fas fa-file-import text-purple-400 text-xl"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-widest">Импорт JSON</span>
+                        <input type="file" id="importFile" class="hidden" onchange="importData(this)">
+                    </button>
+                    {% if admin %}
+                    <button onclick="backupDB()" class="p-4 bg-white/5 hover:bg-white/10 rounded-2xl border border-white/5 flex flex-col items-center gap-2 transition">
+                        <i class="fas fa-database text-green-400 text-xl"></i>
+                        <span class="text-[10px] font-bold uppercase tracking-widest">Бэкап БД</span>
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- ВКЛАДКА: LOGS -->
+        <div id="logs" class="tab-content">
+            <div class="flex justify-between items-center mb-10">
+                <h2 class="text-4xl font-black text-white tracking-tighter">Живой терминал</h2>
+                <button onclick="clearLogsLocal()" class="px-6 py-2 bg-white/5 hover:bg-white/10 rounded-xl text-[10px] font-bold uppercase transition">Очистить экран</button>
+            </div>
+            
+            <div class="terminal-bg rounded-3xl p-8 h-[600px] flex flex-col shadow-2xl overflow-hidden border border-white/5">
+                <div id="terminalStream" class="flex-1 overflow-y-auto space-y-2 text-xs font-mono pb-4 pr-4">
+                    <!-- Сюда вставляются логи через JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- ВКЛАДКА: ACTION LOGS -->
+        <div id="action_logs" class="tab-content">
+            <div class="flex justify-between items-center mb-10">
+                <h2 class="text-4xl font-black text-white tracking-tighter">История действий</h2>
+            </div>
+            
+            <div class="glass-panel rounded-3xl overflow-hidden">
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="bg-white/5 text-[10px] text-gray-500 font-black uppercase tracking-[0.2em]">
+                            <th class="p-6">Время</th>
+                            <th class="p-6">Действие</th>
+                            <th class="p-6">Детали</th>
+                            <th class="p-6">IP</th>
+                        </tr>
+                    </thead>
+                    <tbody id="actionLogBody" class="divide-y divide-white/5">
+                        <!-- Сюда вставляются данные через JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ВКЛАДКА: SYSTEM STATUS -->
+        <div id="system_status" class="tab-content">
+            <h2 class="text-4xl font-black text-white mb-10 tracking-tighter">Состояние сервера</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div class="glass-panel p-8 rounded-3xl">
+                    <p class="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-4">CPU Load</p>
+                    <div class="h-4 w-full bg-white/5 rounded-full overflow-hidden">
+                        <div id="cpuBar" class="h-full bg-blue-500 transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <p id="cpuText" class="text-2xl font-black text-white mt-4">0%</p>
+                </div>
+                <div class="glass-panel p-8 rounded-3xl">
+                    <p class="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-4">Memory Use</p>
+                    <div class="h-4 w-full bg-white/5 rounded-full overflow-hidden">
+                        <div id="ramBar" class="h-full bg-purple-500 transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <p id="ramText" class="text-2xl font-black text-white mt-4">0%</p>
+                </div>
+                <div class="glass-panel p-8 rounded-3xl">
+                    <p class="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-4">Disk Space</p>
+                    <div class="h-4 w-full bg-white/5 rounded-full overflow-hidden">
+                        <div id="diskBar" class="h-full bg-orange-500 transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                    <p id="diskText" class="text-2xl font-black text-white mt-4">0%</p>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- СКРИПТЫ УПРАВЛЕНИЯ -->
+    <script>
+        const CSRF_TOKEN = "{{ csrf_token }}";
+
+        // Переключение вкладок
+        function switchTab(tabId, el) {
+            try {
+                document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+                const targetTab = document.getElementById(tabId);
+                if (targetTab) {
+                    targetTab.classList.add('active');
+                } else {
+                    console.error("Tab not found:", tabId);
+                }
+
+                document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('nav-active'));
+                if (el) el.classList.add('nav-active');
+
+                // Подгрузка данных для специфических вкладок
+                if (tabId === 'action_logs') fetchActionLogs();
+
+                // Закрытие сайдбара на мобилках после клика
+                const sidebar = document.getElementById('sidebar');
+                if (window.innerWidth < 1024) {
+                    sidebar.classList.add('-translate-x-full');
+                }
+            } catch (err) {
+                console.error("Error in switchTab:", err);
+            }
+        }
+
+        // Отправка задачи ядру
+        async function queueTask(command, btn) {
+            const target = document.getElementById('mainTarget').value;
+            
+            if ((command === 'parse' || command === 'warmup') && !target) {
+                alert("❗ ОШИБКА: Для этой операции необходимо указать ссылку в поле 'Target Link'");
+                return;
+            }
+
+            const originalHTML = btn ? btn.innerHTML : null;
+            if(btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Обработка...';
+            }
+
+            try {
+                const res = await fetch('/api/create_task', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ command, target, csrf_token: CSRF_TOKEN })
+                });
+                const data = await res.json();
+                if(data.status === 'queued') {
+                    showToast("Задача успешно добавлена в очередь ядра!", "success");
+                }
+            } catch(e) { showToast("Ошибка связи с API", "error"); }
+            finally {
+                if(btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = originalHTML;
+                }
+            }
+        }
+
+        // Переключение прав сессии
+        async function togglePerm(id, field) {
+            const res = await fetch('/api/toggle_session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, field, csrf_token: CSRF_TOKEN })
+            });
+            const data = await res.json();
+            if (data.status === 'success') {
+                console.log(`Updated ${field} for session ${id}`);
+            }
+        }
+
+        async function deleteSession(id) {
+            if (!confirm('Вы уверены, что хотите удалить эту сессию? Это действие необратимо.')) return;
+            const res = await fetch(`/api/delete_session/${id}`, { 
+                method: 'POST',
+                headers: { 'X-CSRF-Token': CSRF_TOKEN }
+            });
+            const data = await res.json();
+            if (data.status === 'success') {
+                location.reload();
+            } else {
+                alert('Ошибка при удалении: ' + (data.message || data.error));
+            }
+        }
+
+        // Сохранение настроек
+        async function saveGlobalSettings() {
+            const settings = {
+                min_delay: document.getElementById('min_delay').value,
+                max_delay: document.getElementById('max_delay').value,
+                parse_limit: document.getElementById('parse_limit').value,
+                threads: document.getElementById('threads').value,
+                humanize: document.getElementById('humanize').checked
+            };
+
+            const res = await fetch('/api/update_settings', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({...settings, csrf_token: CSRF_TOKEN})
+            });
+            if(res.ok) showToast("Конфигурация обновлена!", "success");
+        }
+
+        async function importData(input) {
+            if (!input.files || !input.files[0]) return;
+            const formData = new FormData();
+            formData.append('file', input.files[0]);
+            formData.append('csrf_token', CSRF_TOKEN);
+            
+            try {
+                const res = await fetch('/api/import_data', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    showToast("Данные успешно импортированы!", "success");
+                    location.reload();
+                } else {
+                    showToast("Ошибка импорта: " + (data.message || data.error), "error");
+                }
+            } catch(e) { showToast("Ошибка связи с сервером", "error"); }
+        }
+
+        async function backupDB() {
+            try {
+                const res = await fetch('/api/backup_db');
+                const data = await res.json();
+                if (data.status === 'success') {
+                    showToast(`Бэкап создан: ${data.backup_file}`, "success");
+                } else {
+                    showToast("Ошибка бэкапа: " + (data.message || data.error), "error");
+                }
+            } catch(e) { showToast("Ошибка связи с сервером", "error"); }
+        }
+
+        // Получение логов (Polling)
+        async function fetchLogs() {
+            try {
+                const res = await fetch('/api/get_logs');
+                const logs = await res.json();
+                const container = document.getElementById('terminalStream');
+                
+                // Только если логи изменились
+                container.innerHTML = "";
+                logs.forEach(l => {
+                    const line = document.createElement('div');
+                    let color = "text-gray-400";
+                    if(l.level === "ERROR") color = "text-red-500";
+                    if(l.level === "SUCCESS") color = "text-green-400";
+                    if(l.level === "WARNING") color = "text-yellow-400";
+                    if(l.level === "SYSTEM") color = "text-blue-400 font-bold";
+                    
+                    line.className = `flex gap-4 ${color}`;
+                    line.innerHTML = `<span class="opacity-30">[${l.time}]</span> <span>${l.message}</span>`;
+                    container.appendChild(line);
+                });
+                container.scrollTop = container.scrollHeight;
+            } catch(e) {}
+        }
+
+        function showToast(msg, type) {
+            // Упрощенное уведомление
+            alert(msg);
+        }
+
+        // Chart.js Интеграция
+        try {
+            const chartEl = document.getElementById('performanceChart');
+            if (chartEl) {
+                const ctx = chartEl.getContext('2d');
+                new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: ['10m', '8m', '6m', '4m', '2m', 'Now'],
+                        datasets: [{
+                            label: 'Активность сети',
+                            data: [12, 19, 15, 25, 22, 30],
+                            borderColor: '#3b82f6',
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            fill: true,
+                            tension: 0.4
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { display: false } },
+                            x: { grid: { display: false } }
+                        }
+                    }
+                });
+            }
+        } catch (e) { console.error("Chart init error:", e); }
+
+        async function fetchTasks() {
+            try {
+                const res = await fetch('/api/get_tasks');
+                const tasks = await res.json();
+                const container = document.getElementById('currentTasksList');
+                const badge = document.getElementById('taskCountBadge');
+                
+                badge.innerText = `${tasks.length} Активно`;
+                
+                if (tasks.length === 0) {
+                    container.innerHTML = '<div class="p-6 text-center text-gray-500 text-xs italic">Активных задач нет</div>';
+                    return;
+                }
+
+                container.innerHTML = tasks.map(t => `
+                    <div class="flex items-center justify-between p-4 bg-white/5 border border-white/5 rounded-2xl group hover:border-blue-500/30 transition">
+                        <div class="flex items-center gap-4">
+                            <div class="w-10 h-10 rounded-xl ${t.status === 'processing' ? 'bg-blue-500/20 text-blue-400' : 'bg-yellow-500/20 text-yellow-400'} flex items-center justify-center">
+                                <i class="fas ${t.status === 'processing' ? 'fa-sync fa-spin' : 'fa-clock'}"></i>
+                            </div>
+                            <div>
+                                <p class="text-xs font-bold text-white uppercase tracking-wider">${t.command}</p>
+                                <p class="text-[10px] text-gray-500 truncate max-w-[150px]">${t.target || 'Без цели'}</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span class="text-[9px] font-mono text-gray-600">${t.time}</span>
+                            <button onclick="stopTask(${t.id})" class="w-8 h-8 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-500 flex items-center justify-center transition opacity-0 group-hover:opacity-100">
+                                <i class="fas fa-stop text-[10px]"></i>
+                            </button>
+                        </div>
+                    </div>
+                `).join('');
+            } catch(e) {}
+        }
+
+        async function stopTask(id) {
+            const modal = document.getElementById('confirmStopModal');
+            const confirmBtn = document.getElementById('confirmStopBtn');
+            
+            modal.classList.add('active');
+            
+            confirmBtn.onclick = async () => {
+                try {
+                    const res = await fetch(`/api/stop_task/${id}`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ csrf_token: CSRF_TOKEN })
+                    });
+                    const data = await res.json();
+                    if(data.status === 'success') {
+                        closeModal('confirmStopModal');
+                        fetchTasks();
+                    }
+                } catch(e) { alert("Ошибка при остановке задачи"); }
+            };
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.remove('active');
+        }
+
+        async function updateStats() {
+            try {
+                const res = await fetch('/api/get_stats');
+                const stats = await res.json();
+                
+                // Обновление баров мониторинга
+                document.getElementById('cpuBar').style.width = stats.cpu + '%';
+                document.getElementById('cpuText').innerText = stats.cpu + '%';
+                document.getElementById('ramBar').style.width = stats.ram + '%';
+                document.getElementById('ramText').innerText = stats.ram + '%';
+                document.getElementById('diskBar').style.width = stats.disk + '%';
+                document.getElementById('diskText').innerText = stats.disk + '%';
+            } catch(e) {}
+        }
+
+        setInterval(fetchLogs, 2000);
+        setInterval(fetchTasks, 3000);
+        setInterval(updateStats, 5000);
+        
+        fetchLogs();
+        fetchTasks();
+        updateStats();
+
+        async function fetchActionLogs() {
+            try {
+                const res = await fetch('/api/get_action_logs');
+                if (!res.ok) throw new Error("API Error");
+                const logs = await res.json();
+                const container = document.getElementById('actionLogBody');
+                
+                if (!container) return;
+                
+                if (logs.length === 0) {
+                    container.innerHTML = '<tr><td colspan="4" class="p-8 text-center text-gray-500 italic">История пуста</td></tr>';
+                    return;
+                }
+
+                container.innerHTML = logs.map(l => `
+                    <tr class="hover:bg-white/5 transition border-b border-white/5">
+                        <td class="p-6 text-xs text-gray-400 font-mono">${l.time}</td>
+                        <td class="p-6"><span class="px-2 py-1 bg-blue-500/10 text-blue-400 text-[10px] font-black rounded uppercase">${l.action}</span></td>
+                        <td class="p-6 text-xs text-gray-300">${l.details || '-'}</td>
+                        <td class="p-6 text-[10px] text-gray-500 font-mono">${l.ip || 'Local'}</td>
+                    </tr>
+                `).join('');
+            } catch(e) { console.error("Action logs fetch error:", e); }
+        }
+
+        setInterval(fetchActionLogs, 10000);
+        fetchActionLogs();
+
+        async function fetchSystemStatus() {
+            try {
+                const res = await fetch('/api/system_status');
+                if (!res.ok) throw new Error("API Error");
+                const data = await res.json();
+                
+                const cpuBar = document.getElementById('cpuBar');
+                const cpuText = document.getElementById('cpuText');
+                if (cpuBar) cpuBar.style.width = data.cpu + '%';
+                if (cpuText) cpuText.innerText = data.cpu + '%';
+                
+                const ramBar = document.getElementById('ramBar');
+                const ramText = document.getElementById('ramText');
+                if (ramBar) ramBar.style.width = data.ram + '%';
+                if (ramText) ramText.innerText = data.ram + '%';
+                
+                const diskBar = document.getElementById('diskBar');
+                const diskText = document.getElementById('diskText');
+                if (diskBar) diskBar.style.width = data.disk + '%';
+                if (diskText) diskText.innerText = data.disk + '%';
+            } catch(e) { console.error("Fetch system status error:", e); }
+        }
+        setInterval(fetchSystemStatus, 5000);
+        fetchSystemStatus();
+
+        // Snow Animation
+        const canvas = document.getElementById('snow-canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height, snowflakes = [];
+
+        function initSnow() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            snowflakes = [];
+            for (let i = 0; i < 100; i++) {
+                snowflakes.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    r: Math.random() * 3 + 1,
+                    d: Math.random() * 1,
+                    v: Math.random() * 1 + 0.5
+                });
+            }
+        }
+
+        function drawSnow() {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.beginPath();
+            for (let i = 0; i < snowflakes.length; i++) {
+                let p = snowflakes[i];
+                ctx.moveTo(p.x, p.y);
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2, true);
+            }
+            ctx.fill();
+            updateSnow();
+        }
+
+        function updateSnow() {
+            for (let i = 0; i < snowflakes.length; i++) {
+                let p = snowflakes[i];
+                p.y += p.v;
+                p.x += Math.sin(p.d) * 0.5;
+                if (p.y > height) {
+                    snowflakes[i] = { x: Math.random() * width, y: -10, r: p.r, d: p.d, v: p.v };
+                }
+            }
+            requestAnimationFrame(drawSnow);
+        }
+
+        window.addEventListener('resize', initSnow);
+        initSnow();
+        drawSnow();
+    </script>
+</body>
+</html>

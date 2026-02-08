@@ -1,0 +1,10 @@
+flask[async]
+telethon
+sqlalchemy
+requests
+python-multipart
+jinja2
+pytest
+pytest-asyncio
+flask-limiter
+flask-compress

@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Dragon Traffic • Telegram Setup</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" />
+    <style>
+        :root { 
+            --glass: rgba(15, 15, 20, 0.8); 
+            --border: rgba(255, 255, 255, 0.08); 
+            --accent-blue: #3b82f6;
+        }
+        
+        body { 
+            background-color: #030305;
+            color: #f1f1f1;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        #snow-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .glass-panel {
+            background: var(--glass);
+            backdrop-filter: blur(25px);
+            -webkit-backdrop-filter: blur(25px);
+            border: 1px solid var(--border);
+            width: 100%;
+            max-width: 450px;
+            z-index: 10;
+        }
+
+        .input-group {
+            position: relative;
+            margin-bottom: 20px;
+        }
+
+        input {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px 16px;
+            color: white;
+            outline: none;
+            transition: all 0.2s;
+            font-size: 14px;
+        }
+        input:focus {
+            border-color: var(--accent-blue);
+            background: rgba(255, 255, 255, 0.08);
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1);
+        }
+
+        .btn {
+            width: 100%;
+            padding: 14px;
+            border-radius: 12px;
+            font-weight: 700;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        .btn-primary {
+            background: var(--accent-blue);
+            color: white;
+            box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3);
+        }
+        .btn-primary:hover {
+            background: #2563eb;
+            transform: translateY(-1px);
+        }
+        .btn-primary:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .step { display: none; }
+        .step.active { display: block; animation: fadeIn 0.4s ease; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .loader {
+            width: 20px;
+            height: 20px;
+            border: 2px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+            border-top-color: #fff;
+            animation: spin 0.8s linear infinite;
+            display: none;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <canvas id="snow-canvas"></canvas>
+
+    <div class="glass-panel p-8 rounded-3xl">
+        <div class="text-center mb-8">
+            <div class="w-16 h-16 bg-blue-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-blue-500/20">
+                <i class="fab fa-telegram-plane text-2xl text-blue-500"></i>
+            </div>
+            <h1 class="text-2xl font-black tracking-tight">Настройка Telegram</h1>
+            <p class="text-gray-400 text-sm mt-2">Привяжите свой аккаунт к Dragon Traffic</p>
+        </div>
+
+        <!-- Step 1: API & Phone -->
+        <div id="step1" class="step active">
+            <form id="formSendCode" class="space-y-4">
+                <div class="input-group">
+                    <label class="text-[10px] text-gray-500 font-bold uppercase ml-1 mb-1 block">API ID</label>
+                    <input type="number" id="api_id" placeholder="Напр. 12345678" required>
+                </div>
+                <div class="input-group">
+                    <label class="text-[10px] text-gray-500 font-bold uppercase ml-1 mb-1 block">API Hash</label>
+                    <input type="text" id="api_hash" placeholder="Напр. abc123def456..." required>
+                </div>
+                <div class="input-group">
+                    <label class="text-[10px] text-gray-500 font-bold uppercase ml-1 mb-1 block">Номер телефона</label>
+                    <input type="text" id="phone" placeholder="+79991234567" required>
+                </div>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">Отправить код подтверждения</span>
+                    <div class="loader"></div>
+                </button>
+            </form>
+        </div>
+
+        <!-- Step 2: Code & 2FA -->
+        <div id="step2" class="step">
+            <form id="formVerify" class="space-y-4">
+                <p class="text-xs text-center text-blue-400 bg-blue-500/5 py-2 rounded-lg border border-blue-500/10 mb-4">
+                    Код отправлен на <span id="displayPhone"></span>
+                </p>
+                <div class="input-group">
+                    <label class="text-[10px] text-gray-500 font-bold uppercase ml-1 mb-1 block">Код подтверждения</label>
+                    <input type="text" id="code" placeholder="Введите код..." required>
+                </div>
+                <div id="2fa-container" class="input-group hidden">
+                    <label class="text-[10px] text-gray-500 font-bold uppercase ml-1 mb-1 block">2FA Пароль</label>
+                    <input type="password" id="password_2fa" placeholder="Введите облачный пароль...">
+                </div>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">Подтвердить и завершить</span>
+                    <div class="loader"></div>
+                </button>
+                <button type="button" onclick="location.reload()" class="w-full text-xs text-gray-500 hover:text-white transition mt-4">
+                    Подождите, вернуться назад
+                </button>
+            </form>
+        </div>
+
+        <div id="errorMessage" class="mt-6 text-center text-xs text-red-400 font-medium hidden"></div>
+    </div>
+
+    <script>
+        const CSRF_TOKEN = "{{ csrf_token }}";
+        const step1 = document.getElementById('step1');
+        const step2 = document.getElementById('step2');
+        const formSendCode = document.getElementById('formSendCode');
+        const formVerify = document.getElementById('formVerify');
+        const errorMessage = document.getElementById('errorMessage');
+
+        function showError(msg) {
+            errorMessage.innerText = msg;
+            errorMessage.classList.remove('hidden');
+        }
+
+        function toggleLoading(form, isLoading) {
+            const btn = form.querySelector('.btn');
+            const text = btn.querySelector('.btn-text');
+            const loader = btn.querySelector('.loader');
+            btn.disabled = isLoading;
+            text.style.display = isLoading ? 'none' : 'block';
+            loader.style.display = isLoading ? 'block' : 'none';
+        }
+
+        formSendCode.onsubmit = async (e) => {
+            e.preventDefault();
+            errorMessage.classList.add('hidden');
+            toggleLoading(formSendCode, true);
+
+            const formData = new FormData();
+            formData.append('api_id', document.getElementById('api_id').value);
+            formData.append('api_hash', document.getElementById('api_hash').value);
+            formData.append('phone', document.getElementById('phone').value);
+            formData.append('csrf_token', CSRF_TOKEN);
+
+            try {
+                const res = await fetch('/setup_telegram/send_code', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    document.getElementById('displayPhone').innerText = document.getElementById('phone').value;
+                    step1.classList.remove('active');
+                    step2.classList.add('active');
+                } else {
+                    showError(data.message);
+                }
+            } catch (err) {
+                showError('Connection error. Please try again.');
+            } finally {
+                toggleLoading(formSendCode, false);
+            }
+        };
+
+        formVerify.onsubmit = async (e) => {
+            e.preventDefault();
+            errorMessage.classList.add('hidden');
+            toggleLoading(formVerify, true);
+
+            const formData = new FormData();
+            formData.append('code', document.getElementById('code').value);
+            formData.append('csrf_token', CSRF_TOKEN);
+            const p2fa = document.getElementById('password_2fa').value;
+            if (p2fa) formData.append('password_2fa', p2fa);
+
+            try {
+                const res = await fetch('/setup_telegram/verify', { method: 'POST', body: formData });
+                const data = await res.json();
+                if (data.status === 'success') {
+                    location.href = '/';
+                } else if (data.status === '2fa_required') {
+                    document.getElementById('2fa-container').classList.remove('hidden');
+                    showError('Please enter your 2FA password.');
+                } else {
+                    showError(data.message);
+                }
+            } catch (err) {
+                showError('Connection error. Please try again.');
+            } finally {
+                toggleLoading(formVerify, false);
+            }
+        };
+
+        // Snow Animation
+        const canvas = document.getElementById('snow-canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height, snowflakes = [];
+
+        function initSnow() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            snowflakes = [];
+            for (let i = 0; i < 100; i++) {
+                snowflakes.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    r: Math.random() * 3 + 1,
+                    d: Math.random() * 1,
+                    v: Math.random() * 1 + 0.5
+                });
+            }
+        }
+
+        function drawSnow() {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.beginPath();
+            for (let i = 0; i < snowflakes.length; i++) {
+                let p = snowflakes[i];
+                ctx.moveTo(p.x, p.y);
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2, true);
+            }
+            ctx.fill();
+            updateSnow();
+        }
+
+        function updateSnow() {
+            for (let i = 0; i < snowflakes.length; i++) {
+                let p = snowflakes[i];
+                p.y += p.v;
+                p.x += Math.sin(p.d) * 0.5;
+                if (p.y > height) {
+                    snowflakes[i] = { x: Math.random() * width, y: -10, r: p.r, d: p.d, v: p.v };
+                }
+            }
+            requestAnimationFrame(drawSnow);
+        }
+
+        window.addEventListener('resize', initSnow);
+        initSnow();
+        drawSnow();
+    </script>
+</body>
+</html>
