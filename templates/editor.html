@@ -158,6 +158,11 @@
             {% endfor %}
         </div>
         <div class="p-4 bg-black/20">
+            {% if request.args.get('success') %}
+            <div class="mb-4 p-3 bg-green-500/20 border border-green-500/30 text-green-400 text-[10px] font-bold rounded-lg animate-pulse">
+                <i class="fas fa-check-circle mr-2"></i> CHANGES SAVED SUCCESSFULLY
+            </div>
+            {% endif %}
             <a href="/" class="text-xs text-gray-400 hover:text-white flex items-center gap-2">
                 <i class="fas fa-arrow-left"></i> Return to Dashboard
             </a>

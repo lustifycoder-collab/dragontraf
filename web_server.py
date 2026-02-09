@@ -702,6 +702,39 @@ def logs_sse():
             time.sleep(1) # Wait for 1 second before checking for new logs
     return Response(generate(), mimetype="text/event-stream")
 
+@app.route("/api/admin/action_logs/sse")
+@admin_required
+def admin_action_logs_sse():
+    def generate():
+        last_log_id = 0
+        # Get last 10 logs initially
+        db_init = get_db()
+        try:
+            initial_logs = db_init.query(ActionLog).order_by(ActionLog.id.desc()).limit(10).all()
+            if initial_logs:
+                last_log_id = initial_logs[0].id
+        finally:
+            db_init.close()
+
+        while True:
+            db = get_db()
+            try:
+                # Fetch only new logs since the last poll for ALL users (since it's admin)
+                logs = db.query(ActionLog).filter(
+                    ActionLog.id > last_log_id
+                ).order_by(ActionLog.id.asc()).all()
+                
+                for log in logs:
+                    username = log.user.username if log.user else "System"
+                    time_str = log.timestamp.strftime("%H:%M:%S")
+                    msg = f"[{username}] {log.action}: {log.details or ''}"
+                    yield f"data: {json.dumps({'time': time_str, 'message': msg, 'color': 'text-blue-400'})}\n\n"
+                    last_log_id = log.id
+            finally:
+                db.close()
+            time.sleep(1)
+    return Response(generate(), mimetype="text/event-stream")
+
 @app.route("/api/get_action_logs")
 @login_required
 def api_get_action_logs():
@@ -860,6 +893,40 @@ def editor_page(file_key):
                              file_map=USER_FILES,
                              current_filename=USER_FILES[file_key],
                              admin=user.is_admin)
+    finally:
+        db.close()
+
+@app.route("/admin/db_manager")
+@admin_required
+def admin_db_manager():
+    db = get_db()
+    try:
+        user = get_current_user(db)
+        # Fetch data from various tables to display
+        users = db.query(User).all()
+        tasks = db.query(TaskQueue).order_by(TaskQueue.id.desc()).limit(50).all()
+        sessions = db.query(TelegramSession).all()
+        
+        return render_template("db_manager.html", 
+                             user=user, 
+                             users=users, 
+                             tasks=tasks, 
+                             sessions=sessions,
+                             admin=user.is_admin)
+    finally:
+        db.close()
+
+@app.route("/admin/db_manager/delete_task/<int:task_id>", methods=["POST"])
+@admin_required
+def admin_delete_task(task_id):
+    if not verify_csrf_token(request.form.get("csrf_token")): abort(403)
+    db = get_db()
+    try:
+        task = db.query(TaskQueue).get(task_id)
+        if task:
+            db.delete(task)
+            db.commit()
+        return redirect(url_for("admin_db_manager"))
     finally:
         db.close()
 

@@ -167,6 +167,10 @@
                     <i class="fas fa-users w-5"></i>
                     <span class="text-sm font-bold">User Management</span>
                 </a>
+                <a href="/admin/db_manager" class="flex items-center gap-3 p-3 text-gray-400 hover:text-white hover:bg-white/5 rounded-xl transition">
+                    <i class="fas fa-database w-5"></i>
+                    <span class="text-sm font-bold">DB Manager</span>
+                </a>
             </nav>
         </div>
 
@@ -190,88 +194,107 @@
     <main class="flex-1 overflow-y-auto relative p-6 lg:p-12">
         <div class="z-10 grid grid-cols-1 lg:grid-cols-3 gap-8 overflow-hidden">
             <!-- User List (Left 2/3) -->
-            <div class="lg:col-span-2 glass-panel rounded-2xl flex flex-col overflow-hidden">
-            <div class="p-6 border-b border-white/5 flex justify-between items-center">
-                <h2 class="font-semibold text-lg flex items-center gap-2">
-                    <i class="fas fa-users text-gray-400"></i>
-                    Registered Users
-                </h2>
-                <span class="bg-blue-500/10 text-blue-400 text-xs px-2.5 py-1 rounded-full border border-blue-500/20">
-                    Total: {{ users|length }}
-                </span>
-            </div>
-            
-            <div class="flex-1 overflow-y-auto p-2">
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="text-gray-500 text-xs uppercase tracking-wider">
-                            <th class="px-4 py-3 font-medium">User</th>
-                            <th class="px-4 py-3 font-medium">Status</th>
-                            <th class="px-4 py-3 font-medium">Created</th>
-                            <th class="px-4 py-3 font-medium text-right">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-white/5">
-                        {% for user in users %}
-                        <tr class="user-row">
-                            <td class="px-4 py-4">
-                                <div class="flex items-center gap-3">
-                                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-600/20 to-purple-600/20 flex items-center justify-center border border-white/5">
-                                        <i class="fas fa-user text-sm {{ 'text-blue-400' if user.is_admin else 'text-gray-400' }}"></i>
-                                    </div>
-                                    <div>
-                                        <div class="font-medium text-sm flex items-center gap-2">
-                                            {{ user.username }}
-                                            {% if user.is_admin %}
-                                            <span class="text-[10px] bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded border border-blue-500/30 uppercase font-bold">Admin</span>
-                                            {% endif %}
+            <div class="lg:col-span-2 flex flex-col gap-8">
+                <div class="glass-panel rounded-2xl flex flex-col overflow-hidden">
+                    <div class="p-6 border-b border-white/5 flex justify-between items-center">
+                        <h2 class="font-semibold text-lg flex items-center gap-2">
+                            <i class="fas fa-users text-gray-400"></i>
+                            Registered Users
+                        </h2>
+                        <span class="bg-blue-500/10 text-blue-400 text-xs px-2.5 py-1 rounded-full border border-blue-500/20">
+                            Total: {{ users|length }}
+                        </span>
+                    </div>
+                    
+                    <div class="flex-1 overflow-y-auto p-2 max-h-[400px]">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="text-gray-500 text-xs uppercase tracking-wider">
+                                    <th class="px-4 py-3 font-medium">User</th>
+                                    <th class="px-4 py-3 font-medium">Status</th>
+                                    <th class="px-4 py-3 font-medium">Created</th>
+                                    <th class="px-4 py-3 font-medium text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-white/5">
+                                {% for user in users %}
+                                <tr class="user-row">
+                                    <td class="px-4 py-4">
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-10 h-10 rounded-full bg-gradient-to-br from-blue-600/20 to-purple-600/20 flex items-center justify-center border border-white/5">
+                                                <i class="fas fa-user text-sm {{ 'text-blue-400' if user.is_admin else 'text-gray-400' }}"></i>
+                                            </div>
+                                            <div>
+                                                <div class="font-medium text-sm flex items-center gap-2">
+                                                    {{ user.username }}
+                                                    {% if user.is_admin %}
+                                                    <span class="text-[10px] bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded border border-blue-500/30 uppercase font-bold">Admin</span>
+                                                    {% endif %}
+                                                </div>
+                                                <div class="text-[11px] text-gray-500 font-mono truncate max-w-[150px]">{{ user.folder_path }}</div>
+                                            </div>
                                         </div>
-                                        <div class="text-[11px] text-gray-500 font-mono truncate max-w-[150px]">{{ user.folder_path }}</div>
-                                    </div>
-                                </div>
-                            </td>
-                            <td class="px-4 py-4">
-                                {% if user.is_banned %}
-                                <span class="flex items-center gap-1.5 text-red-400 text-xs font-medium">
-                                    <i class="fas fa-circle text-[6px]"></i> Banned
-                                </span>
-                                {% else %}
-                                <span class="flex items-center gap-1.5 text-green-400 text-xs font-medium">
-                                    <i class="fas fa-circle text-[6px]"></i> Active
-                                </span>
-                                {% endif %}
-                            </td>
-                            <td class="px-4 py-4 text-xs text-gray-400">
-                                {{ user.created_at.strftime('%d.%m.%Y %H:%M') }}
-                            </td>
-                            <td class="px-4 py-4 text-right space-x-2">
-                                {% if user.id != admin.id %}
-                                <button onclick="openEditModal({{ user.id }}, '{{ user.username }}')" class="btn btn-primary btn-sm bg-blue-500/10 text-blue-400 border border-blue-500/20 hover:bg-blue-500 hover:text-white">
-                                    <i class="fas fa-edit"></i>
-                                </button>
-                                <form action="/admin/ban/{{ user.id }}" method="POST" class="inline">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                    <button type="submit" class="btn btn-warning btn-sm">
-                                        <i class="fas {{ 'fa-unlock' if user.is_banned else 'fa-ban' }}"></i>
-                                        {{ 'Unban' if user.is_banned else 'Ban' }}
-                                    </button>
-                                </form>
-                                <form action="/admin/delete/{{ user.id }}" method="POST" class="inline" onsubmit="return confirm('Permanently delete user and all vault files?')">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                    <button type="submit" class="btn btn-danger btn-sm">
-                                        <i class="fas fa-trash-alt"></i>
-                                    </button>
-                                </form>
-                                {% else %}
-                                <span class="text-xs text-gray-600 italic">Current Session</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                                    </td>
+                                    <td class="px-4 py-4">
+                                        {% if user.is_banned %}
+                                        <span class="flex items-center gap-1.5 text-red-400 text-xs font-medium">
+                                            <i class="fas fa-circle text-[6px]"></i> Banned
+                                        </span>
+                                        {% else %}
+                                        <span class="flex items-center gap-1.5 text-green-400 text-xs font-medium">
+                                            <i class="fas fa-circle text-[6px]"></i> Active
+                                        </span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="px-4 py-4 text-xs text-gray-400">
+                                        {{ user.created_at.strftime('%d.%m.%Y %H:%M') }}
+                                    </td>
+                                    <td class="px-4 py-4 text-right space-x-2">
+                                        {% if user.id != admin.id %}
+                                        <button onclick="openEditModal({{ user.id }}, '{{ user.username }}')" class="btn btn-primary btn-sm bg-blue-500/10 text-blue-400 border border-blue-500/20 hover:bg-blue-500 hover:text-white">
+                                            <i class="fas fa-edit"></i>
+                                        </button>
+                                        <form action="/admin/ban/{{ user.id }}" method="POST" class="inline">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                            <button type="submit" class="btn btn-warning btn-sm">
+                                                <i class="fas {{ 'fa-unlock' if user.is_banned else 'fa-ban' }}"></i>
+                                                {{ 'Unban' if user.is_banned else 'Ban' }}
+                                            </button>
+                                        </form>
+                                        <form action="/admin/delete/{{ user.id }}" method="POST" class="inline" onsubmit="return confirm('Permanently delete user and all vault files?')">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                            <button type="submit" class="btn btn-danger btn-sm">
+                                                <i class="fas fa-trash-alt"></i>
+                                            </button>
+                                        </form>
+                                        {% else %}
+                                        <span class="text-xs text-gray-600 italic">Current Session</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Live Action Terminal -->
+                <div class="glass-panel rounded-2xl flex flex-col overflow-hidden h-64">
+                    <div class="p-4 border-b border-white/5 flex justify-between items-center bg-white/5">
+                        <h2 class="font-semibold text-sm flex items-center gap-2">
+                            <i class="fas fa-terminal text-blue-400"></i>
+                            Live Action Terminal (Global)
+                        </h2>
+                        <div class="flex gap-2">
+                            <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+                            <span class="text-[10px] text-gray-500 uppercase font-bold">Live Stream</span>
+                        </div>
+                    </div>
+                    <div id="admin-terminal" class="flex-1 p-4 font-mono text-xs overflow-y-auto bg-black/40 space-y-1">
+                        <div class="text-gray-500 italic">Connecting to action stream...</div>
+                    </div>
+                </div>
             </div>
-        </div>
 
         <!-- Add User (Right 1/3) -->
         <div class="glass-panel rounded-2xl p-6 flex flex-col h-fit">
@@ -421,6 +444,41 @@
                     v: Math.random() * 1 + 0.5
                 });
             }
+        }
+
+        // Action Terminal SSE
+        const adminTerminal = document.getElementById('admin-terminal');
+        if (adminTerminal) {
+            const evtSource = new EventSource("/api/admin/action_logs/sse");
+            evtSource.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                const logEntry = document.createElement('div');
+                logEntry.className = 'flex gap-2 animate-fadeIn';
+                logEntry.innerHTML = `
+                    <span class="text-gray-600">[${data.time}]</span>
+                    <span class="${data.color}">${data.message}</span>
+                `;
+                
+                // Keep only last 50 lines
+                if (adminTerminal.children.length > 50) {
+                    adminTerminal.removeChild(adminTerminal.firstChild);
+                }
+                
+                if (adminTerminal.querySelector('.italic')) {
+                    adminTerminal.innerHTML = '';
+                }
+                
+                adminTerminal.appendChild(logEntry);
+                adminTerminal.scrollTop = adminTerminal.scrollHeight;
+            };
+            
+            evtSource.onerror = function() {
+                console.error("SSE Connection failed.");
+                const errorEntry = document.createElement('div');
+                errorEntry.className = 'text-red-500 italic';
+                errorEntry.innerText = "Stream disconnected. Retrying...";
+                adminTerminal.appendChild(errorEntry);
+            };
         }
 
         function drawSnow() {
