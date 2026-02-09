@@ -64,16 +64,22 @@ class TargetParser:
                 return False
         return True
 
-    async def _worker_history_scan(self, client, entity, min_id, max_id, result_set):
+    async def _worker_history_scan(self, client, link, min_id, max_id, result_set):
         count_local = 0
         try:
+            entity = await self._join_target_safe(client, link)
+            if not entity:
+                return 0
             async for message in client.iter_messages(entity, min_id=min_id, max_id=max_id, limit=None):
                 if message.sender and isinstance(message.sender, types.User):
                     if self._is_user_valid(message.sender):
                         result_set.add(f"@{message.sender.username}")
                         count_local += 1
-        except Exception:
-            pass
+                # Small sleep to avoid hitting flood limits during intensive scan
+                if count_local % 50 == 0:
+                    await asyncio.sleep(0.1)
+        except Exception as e:
+            self.log(0, "WARNING", f"Worker history scan error: {e}")
         return count_local
 
     async def _scrape_aggressive(self, client, entity, limit, result_set):
@@ -126,8 +132,7 @@ class TargetParser:
                         w_max = top_id - (i * chunk_size)
                         w_min = max(0, w_max - chunk_size)
                         if w_max <= 0: break
-                        await self._join_target_safe(worker, target_link)
-                        tasks.append(self._worker_history_scan(worker, entity, w_min, w_max, collected_users))
+                        tasks.append(self._worker_history_scan(worker, target_link, w_min, w_max, collected_users))
                     await asyncio.gather(*tasks)
             except Exception as e:
                 self.log(0, "ERROR", f"History scan failed: {e}")

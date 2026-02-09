@@ -687,29 +687,39 @@
             } catch(e) { showToast("Ошибка связи с сервером", "error"); }
         }
 
-        // Получение логов (Polling)
-        async function fetchLogs() {
-            try {
-                const res = await fetch('/api/get_logs');
-                const logs = await res.json();
-                const container = document.getElementById('terminalStream');
-                
-                // Только если логи изменились
-                container.innerHTML = "";
-                logs.forEach(l => {
+        // Получение логов (SSE)
+        let logSource = null;
+        function initLogSSE() {
+            if (logSource) logSource.close();
+            
+            logSource = new EventSource('/api/logs/sse');
+            const container = document.getElementById('terminalStream');
+            
+            logSource.onmessage = function(e) {
+                try {
+                    const log = JSON.parse(e.data);
                     const line = document.createElement('div');
-                    let color = "text-gray-400";
-                    if(l.level === "ERROR") color = "text-red-500";
-                    if(l.level === "SUCCESS") color = "text-green-400";
-                    if(l.level === "WARNING") color = "text-yellow-400";
-                    if(l.level === "SYSTEM") color = "text-blue-400 font-bold";
-                    
-                    line.className = `flex gap-4 ${color}`;
-                    line.innerHTML = `<span class="opacity-30">[${l.time}]</span> <span>${l.message}</span>`;
+                    line.className = `flex gap-4 ${log.color}`;
+                    line.innerHTML = `<span class="opacity-30">[${log.time}]</span> <span>${log.message}</span>`;
                     container.appendChild(line);
-                });
-                container.scrollTop = container.scrollHeight;
-            } catch(e) {}
+                    
+                    // Auto-scroll to bottom
+                    container.scrollTop = container.scrollHeight;
+                    
+                    // Keep only last 100 lines for performance
+                    while (container.childNodes.length > 100) {
+                        container.removeChild(container.firstChild);
+                    }
+                } catch(err) {
+                    console.error("SSE parse error:", err);
+                }
+            };
+            
+            logSource.onerror = function(err) {
+                console.warn("SSE connection lost, retrying in 3s...");
+                logSource.close();
+                setTimeout(initLogSSE, 3000);
+            };
         }
 
         function showToast(msg, type) {
@@ -812,24 +822,31 @@
 
         async function updateStats() {
             try {
-                const res = await fetch('/api/get_stats');
+                const res = await fetch('/api/system_status');
                 const stats = await res.json();
                 
                 // Обновление баров мониторинга
-                document.getElementById('cpuBar').style.width = stats.cpu + '%';
-                document.getElementById('cpuText').innerText = stats.cpu + '%';
-                document.getElementById('ramBar').style.width = stats.ram + '%';
-                document.getElementById('ramText').innerText = stats.ram + '%';
-                document.getElementById('diskBar').style.width = stats.disk + '%';
-                document.getElementById('diskText').innerText = stats.disk + '%';
-            } catch(e) {}
+                const cpuBar = document.getElementById('cpuBar');
+                const cpuText = document.getElementById('cpuText');
+                if (cpuBar) cpuBar.style.width = stats.cpu + '%';
+                if (cpuText) cpuText.innerText = stats.cpu + '%';
+                
+                const ramBar = document.getElementById('ramBar');
+                const ramText = document.getElementById('ramText');
+                if (ramBar) ramBar.style.width = stats.ram + '%';
+                if (ramText) ramText.innerText = stats.ram + '%';
+                
+                const diskBar = document.getElementById('diskBar');
+                const diskText = document.getElementById('diskText');
+                if (diskBar) diskBar.style.width = stats.disk + '%';
+                if (diskText) diskText.innerText = stats.disk + '%';
+            } catch(e) { console.error("Update stats error:", e); }
         }
 
-        setInterval(fetchLogs, 2000);
         setInterval(fetchTasks, 3000);
         setInterval(updateStats, 5000);
         
-        fetchLogs();
+        initLogSSE();
         fetchTasks();
         updateStats();
 
@@ -860,31 +877,6 @@
 
         setInterval(fetchActionLogs, 10000);
         fetchActionLogs();
-
-        async function fetchSystemStatus() {
-            try {
-                const res = await fetch('/api/system_status');
-                if (!res.ok) throw new Error("API Error");
-                const data = await res.json();
-                
-                const cpuBar = document.getElementById('cpuBar');
-                const cpuText = document.getElementById('cpuText');
-                if (cpuBar) cpuBar.style.width = data.cpu + '%';
-                if (cpuText) cpuText.innerText = data.cpu + '%';
-                
-                const ramBar = document.getElementById('ramBar');
-                const ramText = document.getElementById('ramText');
-                if (ramBar) ramBar.style.width = data.ram + '%';
-                if (ramText) ramText.innerText = data.ram + '%';
-                
-                const diskBar = document.getElementById('diskBar');
-                const diskText = document.getElementById('diskText');
-                if (diskBar) diskBar.style.width = data.disk + '%';
-                if (diskText) diskText.innerText = data.disk + '%';
-            } catch(e) { console.error("Fetch system status error:", e); }
-        }
-        setInterval(fetchSystemStatus, 5000);
-        fetchSystemStatus();
 
         // Snow Animation
         const canvas = document.getElementById('snow-canvas');

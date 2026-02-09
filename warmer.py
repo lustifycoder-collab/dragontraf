@@ -15,8 +15,32 @@ class AccountWarmer:
         self.clients = clients
         self.log = log_func
 
-    async def _join_chat_if_needed(self, client, chat_entity):
-        pass
+    async def _join_chat_if_needed(self, client, chat_link):
+        try:
+            try:
+                entity = await client.get_entity(chat_link)
+                return entity
+            except:
+                pass
+            
+            # Try to join
+            if "t.me/" in chat_link or "+" in chat_link:
+                from telethon.tl.functions.messages import ImportChatInviteRequest
+                clean_hash = chat_link.split("/")[-1].replace("+", "").replace("joinchat/", "").strip()
+                try:
+                    await client(ImportChatInviteRequest(hash=clean_hash))
+                except: pass
+            else:
+                from telethon.tl.functions.channels import JoinChannelRequest
+                clean_username = chat_link.split("/")[-1].replace("@", "").strip()
+                try:
+                    await client(JoinChannelRequest(clean_username))
+                except: pass
+            
+            await asyncio.sleep(2)
+            return await client.get_entity(chat_link)
+        except Exception:
+            return None
 
     async def _human_typing(self, client, entity):
         try:
@@ -80,14 +104,19 @@ class AccountWarmer:
             speaker = self.clients[speaker_idx]
             text = random.choice(phrases)
             try:
-                await self._human_typing(speaker, entity)
+                # Ensure speaker has joined and has their own entity
+                speaker_entity = await self._join_chat_if_needed(speaker, chat_link)
+                if not speaker_entity:
+                    continue
+
+                await self._human_typing(speaker, speaker_entity)
                 reply_to = last_msg_id if (last_msg_id and random.random() < 0.3) else None
-                msg = await speaker.send_message(entity, text, reply_to=reply_to)
+                msg = await speaker.send_message(speaker_entity, text, reply_to=reply_to)
                 last_msg_id = msg.id
-                asyncio.create_task(self._add_reactions(msg, entity, speaker_idx))
+                asyncio.create_task(self._add_reactions(msg, speaker_entity, speaker_idx))
             except errors.FloodWaitError as e:
                 self.log(0, "WARNING", f"FloodWait on bot #{speaker_idx}: {e.seconds}s")
                 await asyncio.sleep(e.seconds)
-            except Exception:
-                pass
+            except Exception as e:
+                self.log(0, "ERROR", f"Warmup error on bot #{speaker_idx}: {e}")
             await asyncio.sleep(random.uniform(15, 45))

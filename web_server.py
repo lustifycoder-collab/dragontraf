@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime
 from typing import Optional
 from hashlib import sha256
-from flask import Flask, request, render_template, redirect, url_for, session, jsonify, send_from_directory, abort
+from flask import Flask, request, render_template, redirect, url_for, session, jsonify, send_from_directory, abort, Response
 from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -116,6 +116,11 @@ def login_required(f):
                 if request.is_json:
                     return jsonify({"status": "error", "message": "Unauthorized"}), 401
                 return redirect(url_for("login_page"))
+            if user.is_banned:
+                session.clear()
+                if request.is_json:
+                    return jsonify({"status": "error", "message": "Account banned"}), 403
+                return redirect(url_for("login_page", error="banned"))
             return f(*args, **kwargs)
         finally:
             db.close()
@@ -156,9 +161,11 @@ def login_submit():
             if data["count"] >= 5: failed_logins[ip]["count"] = 0
 
         pass_hash = sha256(password.encode()).hexdigest()
-        user = db.query(User).filter(User.username == username, User.password_hash == pass_hash).first()
+        user = db.query(User).filter(User.username == username).first()
         
-        if user:
+        if user and user.password_hash == pass_hash:
+            if user.is_banned:
+                return redirect(url_for("login_page", error="banned"))
             if ip in failed_logins: del failed_logins[ip]
             session["user_id"] = user.id
             user.last_active = datetime.utcnow() 
@@ -180,9 +187,21 @@ def register_submit():
     db = get_db()
     try:
         admin = get_current_user(db)
-        username, password, csrf_token = request.form.get("username"), request.form.get("password"), request.form.get("csrf_token")
-        if not verify_csrf_token(csrf_token) or db.query(User).filter(User.username == username).first():
-            return redirect(url_for("admin_panel", error="invalid"))
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "").strip()
+        csrf_token = request.form.get("csrf_token")
+        
+        if not verify_csrf_token(csrf_token):
+            return redirect(url_for("admin_panel", error="csrf"))
+            
+        if len(username) < 3 or len(password) < 6:
+            return redirect(url_for("admin_panel", error="too_short"))
+            
+        if not all(c.isalnum() or c in '_-' for c in username):
+            return redirect(url_for("admin_panel", error="invalid_chars"))
+            
+        if db.query(User).filter(User.username == username).first():
+            return redirect(url_for("admin_panel", error="exists"))
         
         folder_name = f"u_{int(time.time())}_{''.join(x for x in username if x.isalnum())}"
         user_vault_path = os.path.join(VAULT_DIR, folder_name)
@@ -195,7 +214,7 @@ def register_submit():
         db.add(new_user)
         db.commit()
         log_action(db, admin.id, "CREATE_USER", f"Created user {username}")
-        return redirect(url_for("admin_panel"))
+        return redirect(url_for("admin_panel", success="created"))
     finally:
         db.close()
 
@@ -216,7 +235,7 @@ def ban_user(user_id):
     try:
         admin = get_current_user(db)
         user = db.query(User).filter(User.id == user_id).first()
-        if user and user.id != admin.id:
+        if user and user.id != admin.id and not user.is_admin:
             user.is_banned = not user.is_banned
             db.commit()
             log_action(db, admin.id, "BAN_TOGGLE", f"{'Banned' if user.is_banned else 'Unbanned'} user {user.username}")
@@ -233,19 +252,25 @@ def edit_user(user_id):
         admin = get_current_user(db)
         user = db.query(User).filter(User.id == user_id).first()
         if user:
-            new_username = request.form.get("username")
-            new_password = request.form.get("password")
+            new_username = request.form.get("username", "").strip()
+            new_password = request.form.get("password", "").strip()
             
             if new_username and new_username != user.username:
+                if len(new_username) < 3:
+                    return redirect(url_for("admin_panel", error="username_too_short"))
+                if not all(c.isalnum() or c in '_-' for c in new_username):
+                    return redirect(url_for("admin_panel", error="username_invalid_chars"))
                 if not db.query(User).filter(User.username == new_username).first():
                     user.username = new_username
             
             if new_password:
+                if len(new_password) < 6:
+                    return redirect(url_for("admin_panel", error="password_too_short"))
                 user.password_hash = sha256(new_password.encode()).hexdigest()
             
             db.commit()
             log_action(db, admin.id, "EDIT_USER", f"Modified user {user.username}")
-        return redirect(url_for("admin_panel"))
+        return redirect(url_for("admin_panel", success="updated"))
     finally:
         db.close()
 
@@ -257,11 +282,13 @@ def delete_user(user_id):
     try:
         admin = get_current_user(db)
         user = db.query(User).filter(User.id == user_id).first()
-        if user and user.id != admin.id:
+        if user and user.id != admin.id and not user.is_admin:
             username = user.username
             if os.path.exists(user.folder_path):
                 import shutil
-                shutil.rmtree(user.folder_path, ignore_errors=True)
+                # Extra check to prevent deleting something outside VAULT_DIR
+                if os.path.abspath(user.folder_path).startswith(os.path.abspath(VAULT_DIR)):
+                    shutil.rmtree(user.folder_path, ignore_errors=True)
             db.delete(user)
             db.commit()
             log_action(db, admin.id, "DELETE_USER", f"Deleted user {username}")
@@ -279,11 +306,12 @@ def setup_telegram_page():
         db.close()
 
 @app.route("/setup_telegram/send_code", methods=["POST"])
+@login_required
 def send_code():
     db = get_db()
     try:
         user = get_current_user(db)
-        if not user or not verify_csrf_token(request.form.get("csrf_token")): 
+        if not verify_csrf_token(request.form.get("csrf_token")): 
             return jsonify({"status": "error", "message": "Unauthorized"}), 403
         
         api_id_str = request.form.get("api_id")
@@ -293,7 +321,16 @@ def send_code():
         if not api_id_str or not api_hash or not phone:
             return jsonify({"status": "error", "message": "Missing parameters"}), 400
             
-        api_id = int(api_id_str)
+        try:
+            api_id = int(api_id_str)
+        except ValueError:
+            return jsonify({"status": "error", "message": "Invalid API ID"}), 400
+            
+        # Basic validation for phone
+        phone = phone.strip()
+        if not phone.startswith('+') or not phone[1:].isdigit() or len(phone) < 7:
+            return jsonify({"status": "error", "message": "Invalid phone format"}), 400
+            
         session_path = os.path.join(user.folder_path, "sessions", f"setup_{user.id}_{phone.replace('+', '')}")
         
         async def _connect_and_send():
@@ -323,15 +360,20 @@ def send_code():
         db.close()
 
 @app.route("/setup_telegram/verify", methods=["POST"])
+@login_required
 def verify_code():
     db = get_db()
     try:
         user = get_current_user(db)
-        if not user or user.id not in pending_auths or not verify_csrf_token(request.form.get("csrf_token")): 
+        if user.id not in pending_auths or not verify_csrf_token(request.form.get("csrf_token")): 
             return jsonify({"status": "error", "message": "Invalid session"}), 400
             
         code = request.form.get("code")
         password_2fa = request.form.get("password_2fa")
+        
+        if not code:
+            return jsonify({"status": "error", "message": "Code required"}), 400
+            
         auth_data = pending_auths[user.id]
         client = auth_data["client"]
         
@@ -365,7 +407,6 @@ def verify_code():
             # Перемещаем файл сессии в папку пользователя
             os.rename(old_path, new_path)
             
-            from models import TelegramSession
             db.add(TelegramSession(
                 user_id=user.id, 
                 phone=auth_data["phone"], 
@@ -426,12 +467,18 @@ def api_toggle_session():
     try:
         user = get_current_user(db)
         payload = request.json
-        if not verify_csrf_token(payload.get("csrf_token")):
+        if not payload or not verify_csrf_token(payload.get("csrf_token")):
             return jsonify({"status": "error", "message": "Unauthorized"}), 403
-        session_record = db.query(SessionConfig).filter(SessionConfig.id == payload.get("id"), SessionConfig.user_id == user.id).first()
+        
+        session_id = payload.get("id")
+        field = payload.get("field")
+        
+        if not session_id or not field:
+            return jsonify({"status": "error", "message": "Missing parameters"}), 400
+            
+        session_record = db.query(SessionConfig).filter(SessionConfig.id == session_id, SessionConfig.user_id == user.id).first()
         if session_record:
-            field = payload.get("field")
-            if hasattr(session_record, field):
+            if field in ['can_spam', 'can_parse', 'can_warm', 'can_invite', 'is_active']:
                 new_state = not getattr(session_record, field)
                 setattr(session_record, field, new_state)
                 db.commit()
@@ -459,7 +506,7 @@ def download_session(session_id):
 @login_required
 def delete_session(session_id):
     csrf_token = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
-    if not verify_csrf_token(csrf_token): 
+    if not csrf_token or not verify_csrf_token(csrf_token): 
         return jsonify({"status": "error", "message": "Invalid CSRF token"}), 403
     
     db = get_db()
@@ -469,7 +516,15 @@ def delete_session(session_id):
         session_config = db.query(SessionConfig).filter(SessionConfig.id == session_id, SessionConfig.user_id == user.id).first()
         if session_config:
             filename = session_config.filename
+            # Sanitize filename to prevent path traversal
+            if '..' in filename or '/' in filename or '\\' in filename:
+                 return jsonify({"status": "error", "message": "Invalid filename"}), 400
+                 
             file_path = os.path.join(user.folder_path, "sessions", filename)
+            # Extra safety check
+            if not os.path.abspath(file_path).startswith(os.path.abspath(user.folder_path)):
+                 return jsonify({"status": "error", "message": "Access denied"}), 403
+                 
             try: 
                 if os.path.exists(file_path):
                     os.remove(file_path)
@@ -498,24 +553,61 @@ def api_update_settings():
     db = get_db()
     try:
         user, payload = get_current_user(db), request.json
-        if not verify_csrf_token(payload.get("csrf_token")): return jsonify({"status": "error", "message": "Unauthorized"}), 403
-        user.config_min_delay, user.config_max_delay = int(payload.get("min_delay", 25)), int(payload.get("max_delay", 45))
-        user.config_parse_limit, user.config_threads, user.config_humanize = int(payload.get("parse_limit", 1000)), int(payload.get("threads", 3)), bool(payload.get("humanize", True))
-        db.commit()
-        log_action(db, user.id, "UPDATE_SETTINGS", "Updated core configuration")
-        return jsonify({"status": "success"})
+        if not payload or not verify_csrf_token(payload.get("csrf_token")): 
+            return jsonify({"status": "error", "message": "Unauthorized"}), 403
+            
+        try:
+            min_delay = int(payload.get("min_delay", 25))
+            max_delay = int(payload.get("max_delay", 45))
+            parse_limit = int(payload.get("parse_limit", 1000))
+            threads = int(payload.get("threads", 3))
+            humanize = bool(payload.get("humanize", True))
+            
+            # Validation
+            if min_delay < 1 or max_delay < min_delay or max_delay > 3600:
+                return jsonify({"status": "error", "message": "Invalid delay values"}), 400
+            if parse_limit < 1 or parse_limit > 10000:
+                return jsonify({"status": "error", "message": "Invalid parse limit"}), 400
+            if threads < 1 or threads > 50:
+                return jsonify({"status": "error", "message": "Invalid thread count"}), 400
+                
+            user.config_min_delay = min_delay
+            user.config_max_delay = max_delay
+            user.config_parse_limit = parse_limit
+            user.config_threads = threads
+            user.config_humanize = humanize
+            
+            db.commit()
+            log_action(db, user.id, "UPDATE_SETTINGS", "Updated core configuration")
+            return jsonify({"status": "success"})
+        except (ValueError, TypeError):
+            return jsonify({"status": "error", "message": "Invalid input data types"}), 400
     finally:
         db.close()
 
 @app.route("/api/create_task", methods=["POST"])
 @login_required
+@limiter.limit("10 per minute")
 def api_create_task():
     db = get_db()
     try:
         user, payload = get_current_user(db), request.json
-        if not verify_csrf_token(payload.get("csrf_token")): return jsonify({"status": "error", "message": "Unauthorized"}), 403
+        if not payload or not verify_csrf_token(payload.get("csrf_token")): 
+            return jsonify({"status": "error", "message": "Unauthorized"}), 403
+            
         command = payload.get("command")
         target = payload.get("target")
+        
+        if not command or command not in ['spam', 'parse', 'warmup', 'invite']:
+            return jsonify({"status": "error", "message": "Invalid command"}), 400
+            
+        if not target or not isinstance(target, str) or len(target) > 500:
+            return jsonify({"status": "error", "message": "Invalid target"}), 400
+            
+        # Basic sanitization for target (preventing obvious script tags or other oddities)
+        import html
+        target = html.escape(target).strip()
+            
         new_task = TaskQueue(user_id=user.id, command=command, target_value=target, status='pending')
         db.add(new_task)
         db.commit()
@@ -548,7 +640,7 @@ def get_tasks_api():
 @login_required
 def stop_task_api(task_id):
     data = request.get_json()
-    if not verify_csrf_token(data.get("csrf_token")):
+    if not data or not verify_csrf_token(data.get("csrf_token")):
         return jsonify({"status": "error", "message": "Invalid CSRF token"}), 403
     
     db = get_db()
@@ -556,37 +648,73 @@ def stop_task_api(task_id):
         user = get_current_user(db)
         task = db.query(TaskQueue).filter_by(id=task_id, user_id=user.id).first()
         if task:
-            task.status = 'stopped'
-            db.commit()
-            log_action(db, user.id, "STOP_TASK", f"Stopped task #{task_id} ({task.command})")
-            return jsonify({"status": "success"})
+            if task.status in ['pending', 'processing']:
+                task.status = 'stopped'
+                db.commit()
+                log_action(db, user.id, "STOP_TASK", f"Stopped task #{task_id} ({task.command})")
+                return jsonify({"status": "success"})
+            else:
+                return jsonify({"status": "error", "message": f"Task already in status: {task.status}"}), 400
         return jsonify({"status": "error", "message": "Task not found"}), 404
     finally:
         db.close()
 
 @app.route("/api/get_logs")
+@login_required
 def api_get_logs():
     db = get_db()
     try:
         user = get_current_user(db)
-        if not user: return jsonify({"status": "error", "message": "Unauthorized"}), 403
         logs = db.query(SystemLog).filter(SystemLog.user_id == user.id).order_by(SystemLog.timestamp.desc()).limit(20).all()
         return jsonify([{"level": l.level, "message": l.message, "time": time.strftime("%H:%M:%S", time.gmtime(l.timestamp))} for l in logs])
     finally:
         db.close()
 
+@app.route("/api/logs/sse")
+@login_required
+def logs_sse():
+    def generate():
+        last_log_id = 0
+        while True:
+            db = get_db()
+            try:
+                user = get_current_user(db)
+                if not user:
+                    break
+                # Fetch only new logs since the last poll
+                logs = db.query(SystemLog).filter(
+                    SystemLog.user_id == user.id, 
+                    SystemLog.id > last_log_id
+                ).order_by(SystemLog.id.asc()).all()
+                
+                for log in logs:
+                    color = "text-gray-400"
+                    if log.level == "ERROR": color = "text-red-500"
+                    elif log.level == "SUCCESS": color = "text-green-400"
+                    elif log.level == "WARNING": color = "text-yellow-400"
+                    elif log.level == "SYSTEM": color = "text-blue-400 font-bold"
+                    
+                    time_str = time.strftime("%H:%M:%S", time.gmtime(log.timestamp))
+                    yield f"data: {json.dumps({'time': time_str, 'message': log.message, 'color': color})}\n\n"
+                    last_log_id = log.id
+            finally:
+                db.close()
+            time.sleep(1) # Wait for 1 second before checking for new logs
+    return Response(generate(), mimetype="text/event-stream")
+
 @app.route("/api/get_action_logs")
+@login_required
 def api_get_action_logs():
     db = get_db()
     try:
         user = get_current_user(db)
-        if not user: return jsonify({"status": "error", "message": "Unauthorized"}), 403
         logs = db.query(ActionLog).filter(ActionLog.user_id == user.id).order_by(ActionLog.timestamp.desc()).limit(50).all()
         return jsonify([{"action": l.action, "details": l.details, "ip": l.ip_address, "time": l.timestamp.strftime("%d.%m %H:%M:%S")} for l in logs])
     finally:
         db.close()
 
 @app.route("/api/system_status")
+@login_required
 def api_system_status():
     try:
         import psutil
@@ -598,11 +726,11 @@ def api_system_status():
         return jsonify({"cpu": 0, "ram": 0, "disk": 0})
 
 @app.route("/api/export_data")
+@login_required
 def api_export_data():
     db = get_db()
     try:
         user = get_current_user(db)
-        if not user: return jsonify({"error": "Unauthorized"}), 403
         
         sessions = db.query(TelegramSession).filter(TelegramSession.user_id == user.id).all()
         configs = db.query(SessionConfig).filter(SessionConfig.user_id == user.id).all()
@@ -638,11 +766,15 @@ def api_export_data():
         db.close()
 
 @app.route("/api/import_data", methods=["POST"])
+@login_required
+@limiter.limit("5 per minute")
 def api_import_data():
     db = get_db()
     try:
         user = get_current_user(db)
-        if not user or not verify_csrf_token(request.form.get("csrf_token")): return jsonify({"error": "Unauthorized"}), 403
+        payload_csrf = request.form.get("csrf_token")
+        if not verify_csrf_token(payload_csrf): 
+            return jsonify({"error": "Unauthorized"}), 403
         
         file = request.files.get("file")
         if not file: return jsonify({"error": "No file"}), 400
@@ -651,11 +783,11 @@ def api_import_data():
         
         # Update settings
         s = data.get("user_settings", {})
-        user.config_min_delay = s.get("min_delay", user.config_min_delay)
-        user.config_max_delay = s.get("max_delay", user.config_max_delay)
-        user.config_threads = s.get("threads", user.config_threads)
-        user.config_humanize = s.get("humanize", user.config_humanize)
-        user.config_parse_limit = s.get("parse_limit", user.config_parse_limit)
+        user.config_min_delay = int(s.get("min_delay", user.config_min_delay))
+        user.config_max_delay = int(s.get("max_delay", user.config_max_delay))
+        user.config_threads = int(s.get("threads", user.config_threads))
+        user.config_humanize = bool(s.get("humanize", user.config_humanize))
+        user.config_parse_limit = int(s.get("parse_limit", user.config_parse_limit))
         
         db.commit()
         log_action(db, user.id, "IMPORT_DATA", "Imported settings and data from JSON")
@@ -670,9 +802,16 @@ def api_import_data():
 def api_backup_db():
     import shutil
     from config import DB_NAME
-    backup_name = f"backup_{int(time.time())}_{DB_NAME}"
+    # Sanitize DB_NAME if it's dynamic, though it's usually from config
+    safe_db_name = os.path.basename(DB_NAME)
+    backup_name = f"backup_{int(time.time())}_{safe_db_name}"
+    
+    # Ensure we only copy from current directory to current directory
     try:
-        shutil.copy2(DB_NAME, backup_name)
+        if not os.path.exists(safe_db_name):
+            return jsonify({"error": "Database file not found"}), 404
+            
+        shutil.copy2(safe_db_name, backup_name)
         return jsonify({"status": "success", "backup_file": backup_name})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -693,6 +832,7 @@ def api_public_status():
         db.close()
 
 @app.route("/editor/<file_key>")
+@login_required
 def editor_page(file_key):
     db = get_db()
     try:
@@ -717,7 +857,8 @@ def editor_page(file_key):
                              user=user, 
                              file_key=file_key, 
                              content=content, 
-                             files=USER_FILES,
+                             file_map=USER_FILES,
+                             current_filename=USER_FILES[file_key],
                              admin=user.is_admin)
     finally:
         db.close()
@@ -727,10 +868,13 @@ def health_check():
     return jsonify({"status": "healthy", "time": time.time()})
 
 @app.route("/editor")
+@login_required
 def editor_root():
     return redirect(url_for("editor_page", file_key="trg"))
 
 @app.route("/editor/<file_key>/save", methods=["POST"])
+@login_required
+@limiter.limit("20 per minute")
 def save_file(file_key):
     if not verify_csrf_token(request.form.get("csrf_token")): abort(403)
     db = get_db()
@@ -748,7 +892,7 @@ def save_file(file_key):
             f.write(content)
             
         log_action(db, user.id, "EDIT_FILE", f"Saved file {USER_FILES[file_key]}")
-        return redirect(url_for("editor_page", file_key=file_key))
+        return redirect(url_for("editor_page", file_key=file_key, success=1))
     finally:
         db.close()
 

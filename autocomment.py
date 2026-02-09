@@ -25,8 +25,9 @@ class AutoCommenter:
             for line in f:
                 l = line.strip()
                 if not l: continue
+                # Handle full t.me links
                 if "t.me/" in l:
-                    l = l.split("t.me/")[-1].replace("+", "joinchat/")
+                    l = l.split("t.me/")[-1].replace("+", "").replace("joinchat/", "").split("?")[0]
                 targets.append(l)
 
         comments_file = os.path.join(user_folder_path, USER_FILES["com"])
@@ -43,14 +44,29 @@ class AutoCommenter:
             return
 
         observer_client = self.clients[0]
-        self.log(user_id, "INFO", f"AutoComment: Resolving {len(targets)} targets...")
+        self.log(user_id, "INFO", f"AutoComment: Resolving {len(targets)} targets and joining...")
+        
         resolved_chats = []
         for t in targets:
             try:
-                entity = await observer_client.get_entity(t)
-                resolved_chats.append(entity)
-            except:
-                self.log(user_id, "WARNING", f"Could not find target: {t}")
+                # Use a helper to join if needed
+                from telethon.tl.functions.channels import JoinChannelRequest
+                from telethon.tl.functions.messages import ImportChatInviteRequest
+                
+                try:
+                    entity = await observer_client.get_entity(t)
+                except:
+                    # Try joining if not found/accessible
+                    if len(t) > 20: # Likely a hash
+                        await observer_client(ImportChatInviteRequest(hash=t))
+                    else:
+                        await observer_client(JoinChannelRequest(t))
+                    entity = await observer_client.get_entity(t)
+                
+                resolved_chats.append(entity.id)
+                self.log(user_id, "INFO", f"Joined/Resolved target: {t}")
+            except Exception as e:
+                self.log(user_id, "WARNING", f"Could not join/resolve target {t}: {e}")
         
         if not resolved_chats:
             self.log(user_id, "ERROR", "No valid targets resolved.")
@@ -58,37 +74,49 @@ class AutoCommenter:
 
         self.log(user_id, "SUCCESS", f"Observer started on {len(resolved_chats)} channels.")
 
+        # Get own ID to avoid self-replying
+        me = await observer_client.get_me()
+        my_id = me.id
+
         @observer_client.on(events.NewMessage(chats=resolved_chats))
         async def comment_handler(event):
+            # Check if it's a new post in a channel (not a service message, not a reply)
             if not event.is_channel or event.is_reply:
                 return
 
-            if event.sender_id == (await observer_client.get_me()).id:
+            # Avoid infinite loops
+            if event.sender_id == my_id:
                 return
 
             try:
-                wait_time = random.uniform(4, 10)
+                # Human-like delay
+                wait_time = random.uniform(10, 30)
                 await asyncio.sleep(wait_time)
 
-                worker_pool = self.clients[1:] if len(self.clients) > 1 else self.clients
-                if not worker_pool:
-                    self.log(user_id, "ERROR", "AutoComment: No worker clients available.")
-                    return
-
+                worker_pool = self.clients
                 worker = random.choice(worker_pool)
                 comment_text = random.choice(comments)
 
+                # Ensure worker has joined too
+                try:
+                    await worker.get_entity(event.chat_id)
+                except:
+                    from telethon.tl.functions.channels import JoinChannelRequest
+                    await worker(JoinChannelRequest(event.chat_id))
+
+                # Send comment (reply to the post)
                 await worker.send_message(
                     entity=event.chat_id,
                     message=comment_text,
-                    comment_to=event.id 
+                    reply_to=event.id
                 )
-                self.log(user_id, "SUCCESS", f"Commented on post in {event.chat.title}")
+                self.log(user_id, "SUCCESS", f"Commented on new post in {event.chat_id}")
 
             except errors.ChatWriteForbiddenError:
-                pass
+                self.log(user_id, "WARNING", f"Forbidden to write in {event.chat_id}")
             except errors.FloodWaitError as e:
-                self.log(user_id, "WARNING", f"FloodWait {e.seconds}s on worker.")
+                self.log(user_id, "WARNING", f"FloodWait {e.seconds}s during autocomment.")
+                await asyncio.sleep(e.seconds)
             except Exception as e:
                 self.log(user_id, "ERROR", f"Comment failed: {e}")
 
